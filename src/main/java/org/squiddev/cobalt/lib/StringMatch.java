@@ -14,8 +14,6 @@ class StringMatch {
 	private static final LuaString SPECIALS = valueOf("^$*+?.([%-");
 	private static final int MAX_CAPTURES = 32;
 	private static final int MAX_MATCH_DEPTH = 200;
-	private static final int MAX_MATCH_STEPS = 200_000_000;
-	private static final int INTERRUPT_CHECK_INTERVAL = 64;
 
 	private static final int CAP_UNFINISHED = -1;
 	private static final int CAP_POSITION = -2;
@@ -166,7 +164,6 @@ class StringMatch {
 
 		int soffset = gsub.offset;
 		while (gsub.count != GSubState.EMPTY || gsub.n < max_s) {
-			ms.step();
 			ms.reset();
 			int res;
 
@@ -250,7 +247,6 @@ class StringMatch {
 			int soff = init;
 			do {
 				int res;
-				ms.step();
 				ms.reset();
 				if ((res = ms.match(soff, poff)) != -1) {
 					if (find) {
@@ -278,7 +274,6 @@ class StringMatch {
 		@Override
 		protected Varargs invoke(LuaState state, Varargs args) throws LuaError {
 			for (; soffset < srclen; soffset++) {
-				ms.step();
 				ms.reset();
 				int res = ms.match(soffset, 0);
 				if (res >= 0) {
@@ -336,20 +331,9 @@ class StringMatch {
 			this.clen = new int[MAX_CAPTURES];
 		}
 
-		int steps;
-		int interruptCountdown = INTERRUPT_CHECK_INTERVAL;
-
 		void reset() {
 			level = 0;
 			matchDepth = MAX_MATCH_DEPTH;
-		}
-
-		void step() throws LuaError {
-			if (++steps > MAX_MATCH_STEPS) throw new LuaError("pattern too complex");
-			if (--interruptCountdown == 0) {
-				interruptCountdown = INTERRUPT_CHECK_INTERVAL;
-				if (state.isInterrupted()) state.handleInterruptWithoutYield();
-			}
 		}
 
 		private void add_s(Buffer lbuf, LuaString news, int soff, int e) throws LuaError {
@@ -531,7 +515,7 @@ class StringMatch {
 		}
 
 		boolean singlematch(int c, int poff, int ep) throws LuaError {
-			step();
+			if (state.isInterrupted()) state.handleInterruptWithoutYield();
 			return switch (p.charAt(poff)) {
 				case '.' -> true;
 				case L_ESC -> match_class(c, p.charAt(poff + 1));
@@ -556,7 +540,7 @@ class StringMatch {
 
 		private int matchImpl(int soffset, int poffset) throws LuaError {
 			while (true) {
-				step();
+				if (state.isInterrupted()) state.handleInterruptWithoutYield();
 
 				// Check if we are at the end of the pattern -
 				// equivalent to the '\0' case in the C version, but our pattern
@@ -726,7 +710,7 @@ class StringMatch {
 				int e = p.charAt(poff + 1);
 				int cont = 1;
 				while (++soff < s.length()) {
-					step();
+					if (state.isInterrupted()) state.handleInterruptWithoutYield();
 					if (s.charAt(soff) == e) {
 						if (--cont == 0) return soff + 1;
 					} else if (s.charAt(soff) == b) cont++;
