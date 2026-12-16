@@ -1,7 +1,6 @@
 package cc.tweaked.cobalt.benchmark;
 
 import org.openjdk.jmh.annotations.Benchmark;
-import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -36,10 +35,9 @@ public class TableSortBenchmarks {
 		LuaValue sortFunction;
 		LuaFunction comparator;
 		LuaValue[] base;
-		LuaTable working;
 
-		@Setup(Level.Trial)
-		public void setupTrial() throws Throwable {
+		@Setup
+		public void setup() throws Throwable {
 			state = LuaState.builder().build();
 			CoreLibraries.standardGlobals(state);
 			sortFunction = state.globals().rawget("table").checkTable().rawget("sort");
@@ -71,20 +69,22 @@ public class TableSortBenchmarks {
 			}
 		}
 
-		@Setup(Level.Invocation)
-		public void setupInvocation() {
-			working = new LuaTable(SIZE, 0);
-			for (int i = 0; i < SIZE; i++) working.rawset(i + 1, base[i]);
+		LuaTable freshTable() {
+			LuaTable table = new LuaTable(SIZE, 0);
+			for (int i = 0; i < SIZE; i++) table.rawset(i + 1, base[i]);
+			return table;
 		}
 	}
 
 	@Benchmark
 	public void sortDefault(SortState state, Blackhole bh) throws Throwable {
-		bh.consume(Dispatch.call(state.state, state.sortFunction, state.working));
+		LuaTable table = state.freshTable();
+		bh.consume(Dispatch.call(state.state, state.sortFunction, table));
 	}
 
 	@Benchmark
 	public void sortComparator(SortState state, Blackhole bh) throws Throwable {
-		bh.consume(Dispatch.call(state.state, state.sortFunction, state.working, state.comparator));
+		LuaTable table = state.freshTable();
+		bh.consume(Dispatch.call(state.state, state.sortFunction, table, state.comparator));
 	}
 }

@@ -1,7 +1,6 @@
 package cc.tweaked.cobalt.benchmark;
 
 import org.openjdk.jmh.annotations.Benchmark;
-import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -25,7 +24,7 @@ public class MetatableCacheBenchmarks {
 	private LuaTable target;
 	private LuaTable metatable;
 
-	@Setup(Level.Invocation)
+	@Setup
 	public void setup() {
 		state = LuaState.builder().build();
 		target = new LuaTable();

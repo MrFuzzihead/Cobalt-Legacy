@@ -7,27 +7,28 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.infra.Blackhole;
 import org.squiddev.cobalt.Constants;
+import org.squiddev.cobalt.LuaError;
 import org.squiddev.cobalt.LuaTable;
 import org.squiddev.cobalt.LuaValue;
 import org.squiddev.cobalt.ValueFactory;
 
 /**
  * Table insertion, update, deletion, resizing, and mixed-key hash churn benchmarks.
+ * <p>
+ * Mutating operations either create their own locally-scoped table inside the benchmark method or restore the table
+ * to its original shape before returning, so trial state is not rebuilt in invocation setup.
  */
 @State(Scope.Thread)
 public class TableChurnBenchmarks {
 	private static final int SIZE = 128;
 
-	private LuaTable insertTable;
 	private LuaTable updateTable;
 	private LuaTable deleteTable;
-	private LuaTable resizeTable;
 	private LuaTable mixedTable;
 	private LuaValue[] mixedKeys;
 
-	@Setup(Level.Invocation)
-	public void setup() throws Exception {
-		insertTable = new LuaTable();
+	@Setup(Level.Trial)
+	public void setup() throws LuaError {
 		updateTable = new LuaTable();
 		deleteTable = new LuaTable();
 		for (int i = 1; i <= SIZE; i++) {
@@ -35,7 +36,6 @@ public class TableChurnBenchmarks {
 			updateTable.rawset(i, value);
 			deleteTable.rawset(i, value);
 		}
-		resizeTable = new LuaTable();
 
 		mixedTable = new LuaTable();
 		mixedKeys = new LuaValue[SIZE];
@@ -53,14 +53,16 @@ public class TableChurnBenchmarks {
 
 	@Benchmark
 	public void rawsetInsertNew(Blackhole bh) {
-		for (int i = 1; i <= SIZE; i++) insertTable.rawset(i, ValueFactory.valueOf(i));
-		bh.consume(insertTable);
+		LuaTable table = new LuaTable();
+		for (int i = 1; i <= SIZE; i++) table.rawset(i, ValueFactory.valueOf(i));
+		bh.consume(table);
 	}
 
 	@Benchmark
 	public void rawsetInsertStringKeys(Blackhole bh) {
-		for (int i = 0; i < SIZE; i++) insertTable.rawset("key_" + i, ValueFactory.valueOf(i));
-		bh.consume(insertTable);
+		LuaTable table = new LuaTable();
+		for (int i = 0; i < SIZE; i++) table.rawset("key_" + i, ValueFactory.valueOf(i));
+		bh.consume(table);
 	}
 
 	@Benchmark
@@ -72,19 +74,21 @@ public class TableChurnBenchmarks {
 	}
 
 	@Benchmark
-	public void rawsetDelete(Blackhole bh) {
+	public void rawsetDeleteAndReinsert(Blackhole bh) {
 		for (int i = 1; i <= SIZE; i++) deleteTable.rawset(i, Constants.NIL);
+		for (int i = 1; i <= SIZE; i++) deleteTable.rawset(i, ValueFactory.valueOf(i));
 		bh.consume(deleteTable);
 	}
 
 	@Benchmark
 	public void rawsetResizeChurn(Blackhole bh) {
+		LuaTable table = new LuaTable();
 		for (int round = 0; round < 3; round++) {
-			for (int i = 1; i <= 256; i++) resizeTable.rawset(i, ValueFactory.valueOf(i));
-			for (int i = 1; i <= 256; i += 2) resizeTable.rawset(i, Constants.NIL);
-			for (int i = 257; i <= 384; i++) resizeTable.rawset(i, ValueFactory.valueOf(i));
+			for (int i = 1; i <= 256; i++) table.rawset(i, ValueFactory.valueOf(i));
+			for (int i = 1; i <= 256; i += 2) table.rawset(i, Constants.NIL);
+			for (int i = 257; i <= 384; i++) table.rawset(i, ValueFactory.valueOf(i));
 		}
-		bh.consume(resizeTable);
+		bh.consume(table);
 	}
 
 	@Benchmark
@@ -96,7 +100,8 @@ public class TableChurnBenchmarks {
 
 	@Benchmark
 	public void stringHashInsertAndLookup(Blackhole bh) {
-		for (int i = 0; i < SIZE; i++) insertTable.rawset("key_" + i, ValueFactory.valueOf(i));
-		for (int i = 0; i < SIZE; i++) bh.consume(insertTable.rawget("key_" + i));
+		LuaTable table = new LuaTable();
+		for (int i = 0; i < SIZE; i++) table.rawset("key_" + i, ValueFactory.valueOf(i));
+		for (int i = 0; i < SIZE; i++) bh.consume(table.rawget("key_" + i));
 	}
 }
