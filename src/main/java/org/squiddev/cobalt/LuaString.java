@@ -238,15 +238,19 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	private byte[] bytes() {
 		Object contents = this.contents;
 		if (contents instanceof byte[] bytes) return bytes;
-		return flatten();
+		return flatten(contents);
 	}
 
 	/**
 	 * Flatten a nested list of {@link LuaString}s into a single {@link byte[]}.
+	 * <p>
+	 * The root contents are passed in rather than re-read from the field, as another thread may flatten this string
+	 * between reading the field and entering this method.
 	 *
+	 * @param rootContents The rope contents read from {@link #contents}.
 	 * @return The flattened array.
 	 */
-	private byte[] flatten() {
+	private byte[] flatten(Object rootContents) {
 		byte[] out = new byte[length];
 		int position = 0;
 
@@ -260,7 +264,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		// allocating the stack.
 		rope:
 		{
-			LuaString[] strings = (LuaString[]) contents;
+			LuaString[] strings = (LuaString[]) rootContents;
 			for (int i = 0; i < strings.length; i++) {
 				string = strings[i];
 				Object contents = string.contents;
@@ -276,7 +280,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 				}
 			}
 
-			contents = out;
+			this.contents = out;
 			return out;
 		}
 
@@ -296,21 +300,129 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 			}
 		}
 
-		contents = out;
+		this.contents = out;
 		return out;
+	}
+
+	/**
+	 * Get the byte at an index without flattening this string.
+	 *
+	 * @param index The index relative to the start of this string.
+	 * @return The byte at this index.
+	 */
+	private byte byteAtUnchecked(int index) {
+		LuaString string = this;
+		int i = index;
+		while (true) {
+			Object contents = string.contents;
+			if (contents instanceof byte[] bytes) return bytes[string.offset + i];
+
+			LuaString[] strings = (LuaString[]) contents;
+			for (int j = 0; j < strings.length; j++) {
+				LuaString child = strings[j];
+				if (i < child.length) {
+					string = child;
+					break;
+				}
+				i -= child.length;
+			}
+		}
+	}
+
+	/**
+	 * A cursor over the bytes of a string, traversing ropes without flattening them.
+	 */
+	private static final class Cursor {
+		private LuaString[][] stackArrays;
+		private int[] stackIndices;
+		private int stackSize;
+		private byte[] bytes;
+		private int pos;
+		private int limit;
+
+		Cursor(LuaString string) {
+			descend(string);
+		}
+
+		private void push(LuaString[] children, int index) {
+			if (stackArrays == null) {
+				stackArrays = new LuaString[8][];
+				stackIndices = new int[8];
+			} else if (stackSize == stackArrays.length) {
+				stackArrays = Arrays.copyOf(stackArrays, stackSize * 2);
+				stackIndices = Arrays.copyOf(stackIndices, stackSize * 2);
+			}
+			stackArrays[stackSize] = children;
+			stackIndices[stackSize] = index;
+			stackSize++;
+		}
+
+		private void descend(LuaString string) {
+			LuaString node = string;
+			while (true) {
+				Object contents = node.contents;
+				if (contents instanceof byte[] b) {
+					bytes = b;
+					pos = node.offset;
+					limit = pos + node.length;
+					return;
+				}
+
+				LuaString[] children = (LuaString[]) contents;
+				if (children.length == 0) {
+					bytes = null;
+					pos = limit = 0;
+					return;
+				}
+				if (children.length > 1) push(children, 1);
+				node = children[0];
+			}
+		}
+
+		boolean ensure() {
+			while (pos == limit) {
+				if (stackSize == 0) return false;
+				stackSize--;
+				LuaString[] children = stackArrays[stackSize];
+				int index = stackIndices[stackSize];
+				int next = index + 1;
+				if (next < children.length) {
+					stackArrays[stackSize] = children;
+					stackIndices[stackSize] = next;
+					stackSize++;
+				}
+				descend(children[index]);
+			}
+			return true;
+		}
 	}
 
 	//region Equality and comparison
 	@Override
 	public int compareTo(LuaString rhs) {
-		byte[] bytes = bytes(), rhsBytes = rhs.bytes();
-		// Find the first mismatched character in 0..n
-		int len = Math.min(length, rhs.length);
-		int mismatch = Arrays.mismatch(bytes, offset, offset + len, rhsBytes, rhs.offset, rhs.offset + len);
-		if (mismatch >= 0) return Byte.compareUnsigned(bytes[offset + mismatch], rhsBytes[rhs.offset + mismatch]);
+		Object lhsContents = contents, rhsContents = rhs.contents;
+		if (lhsContents instanceof byte[] bytes && rhsContents instanceof byte[] rhsBytes) {
+			// Find the first mismatched character in 0..n
+			int len = Math.min(length, rhs.length);
+			int mismatch = Arrays.mismatch(bytes, offset, offset + len, rhsBytes, rhs.offset, rhs.offset + len);
+			if (mismatch >= 0) return Byte.compareUnsigned(bytes[offset + mismatch], rhsBytes[rhs.offset + mismatch]);
 
-		// If one is a prefix of the other, sort by length.
-		return length - rhs.length;
+			// If one is a prefix of the other, sort by length.
+			return length - rhs.length;
+		}
+
+		// At least one operand is a rope, so walk both without flattening.
+		Cursor a = new Cursor(this), b = new Cursor(rhs);
+		while (true) {
+			boolean aHas = a.ensure(), bHas = b.ensure();
+			if (!aHas || !bHas) {
+				if (aHas != bHas) return length - rhs.length;
+				return 0;
+			}
+			int aByte = a.bytes[a.pos++] & 0xFF;
+			int bByte = b.bytes[b.pos++] & 0xFF;
+			if (aByte != bByte) return aByte - bByte;
+		}
 	}
 
 	@Override
@@ -321,10 +433,22 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	private boolean equals(LuaString s) {
 		if (this == s) return true;
 		if (s.length != length) return false;
-		if (contents == s.contents && s.offset == offset) return true;
+		Object lhsContents = contents, rhsContents = s.contents;
+		if (lhsContents == rhsContents && s.offset == offset) return true;
 		if (s.hashCode() != hashCode()) return false;
 
-		return equals(bytes(), offset, s.bytes(), s.offset, length);
+		if (lhsContents instanceof byte[] bytes && rhsContents instanceof byte[] rhsBytes) {
+			return equals(bytes, offset, rhsBytes, s.offset, length);
+		}
+
+		// At least one operand is a rope, so compare without flattening.
+		Cursor a = new Cursor(this), b = new Cursor(s);
+		for (int i = 0; i < length; i++) {
+			a.ensure();
+			b.ensure();
+			if (a.bytes[a.pos++] != b.bytes[b.pos++]) return false;
+		}
+		return true;
 	}
 
 	public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
@@ -340,14 +464,19 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		int h = hashCode;
 		if (h != 0) return h;
 
-		byte[] bytes = bytes();
-
-		h = length;  /* seed */
+		Object contents = this.contents;
+		int hash = length;  /* seed */
 		int step = (length >> 5) + 1;  /* if string is too long, don't hash all its chars */
-		for (int l1 = length; l1 >= step; l1 -= step)  /* compute hash */ {
-			h = h ^ ((h << 5) + (h >> 2) + (((int) bytes[offset + l1 - 1]) & 0x0FF));
+		if (contents instanceof byte[] bytes) {
+			for (int l1 = length; l1 >= step; l1 -= step)  /* compute hash */ {
+				hash = hash ^ ((hash << 5) + (hash >> 2) + (((int) bytes[offset + l1 - 1]) & 0x0FF));
+			}
+		} else {
+			for (int l1 = length; l1 >= step; l1 -= step)  /* compute hash */ {
+				hash = hash ^ ((hash << 5) + (hash >> 2) + (((int) byteAtUnchecked(l1 - 1)) & 0x0FF));
+			}
 		}
-		return hashCode = h;
+		return hashCode = hash;
 	}
 	// endregion
 
