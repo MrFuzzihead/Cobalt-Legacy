@@ -96,12 +96,11 @@ public final class LoadState {
 	 * Load Lua in either binary or text form from an input stream.
 	 *
 	 * @param state  The current Lua state
-	 * @param stream InputStream to read, after having read the first byte already
+	 * @param stream Input stream positioned at the start of the chunk
 	 * @param name   Name to apply to the loaded chunk
 	 * @param env    Environment to load into
 	 * @return {@link LuaClosure} that was loaded
-	 * @throws IllegalArgumentException If the binary chunk signature is invalid
-	 * @throws CompileException         If the stream cannot be loaded
+	 * @throws CompileException If the stream cannot be loaded or the chunk is malformed
 	 * @throws LuaError                 If reading the stream fails
 	 */
 	public static LuaClosure load(LuaState state, InputStream stream, LuaString name, LuaValue env) throws CompileException, LuaError {

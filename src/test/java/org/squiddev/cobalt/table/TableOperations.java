@@ -111,7 +111,7 @@ public final class TableOperations {
 	}
 
 	/**
-	 * Set a value on a table, with the same behaviour as {@link OperationHelper#setTable(LuaState, LuaValue, LuaValue, LuaValue)}.
+	 * Set a value on a table, with the same behavior as {@link OperationHelper#setTable(LuaState, LuaValue, LuaValue, LuaValue)}.
 	 *
 	 * @param table The table to update.
 	 * @param key   The key to set.

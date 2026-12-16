@@ -424,7 +424,7 @@ Findings below are grouped by severity; all top items were checked against the c
 1. **Immediately:** add `.gitattributes`; make CI upload jars/reports and add tag release; add `jitpack.yml`/tag/version derivation; fix Windows tests; add JaCoCo and a measured baseline floor; clean root scratch/staged `.pi` files.
 2. **Safety/correctness sprint:** fix `BytecodeLoader` validation, `table.create`/`table.unpack`/`utf8.codepoint` limits, `gsub` yield state, `LuaThread` error cleanup, `DebugState.shrinkStackIfError`, `string.format` non-finite handling, negative zero, `bit32.arshift`, `string.pack`, hex exponent overflow, and resumed comparison/concat paths; add regression tests for each.
 3. **Build hygiene (completed in section 12):** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
-4. **Testing and refactor pass:** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
+4. **Testing and refactor pass (completed in section 14):** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
 5. **Later:** performance work (stack pooling, FORLOOP, LuaDouble formatting, metatable cache), persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
 
 ---
@@ -517,3 +517,50 @@ Items 16–22 from section 5 remain deferred per the requested scope: `table.ins
 ### Verification
 
 - `./gradlew clean build --no-daemon`: **682 tests, 0 failures, 47 expected skips** (only LuaSpec pending tests remain); Windows `files` and `oslib` tests pass.
+
+
+---
+
+## 14. Implementation notes: testing, refactor, and documentation pass
+
+**Branch:** `fix/runtime-hardening` (stacked on section 13). Scope was section 9 step 4 plus the section 7.4 documentation work needed to make the fork usable outside CC-Legacy. No feature work or public behavior changes were added.
+
+### Scope audit
+
+Every candidate was checked against the current tree before implementation.
+
+| Area | Audit result | Action taken |
+|---|---|---|
+| Already completed in earlier batches | Windows `files`/`oslib` skips (section 13), build hygiene (section 12), CI/JaCoCo/`.gitattributes` (section 2), section 5 regression tests, resumed comparison/concat correctness (bug #13) | Not redone; refactors preserve that behavior and add missing coverage only |
+| Direct interrupt, unwind, debug, loader, protected-call, and state-isolation tests | Confirmed genuine gaps: no direct Java tests for active-frame suspend/resume, `handleInterruptWithoutYield` re-arm, interrupt during hook, `UnwindThrowable` shapes/guards, `DebugHook` callbacks, in-memory `ResourceLoader`/`SystemBaseLib`, nested `ProtectedCall`, or `LuaState` isolation | Added 8 focused new test classes |
+| Remaining compiler/resource limits | Confirmed remaining `BytecodeLoader` header/count/string/endianness branches, lexer/compiler limits, `LoadState.checkMode`, and bytecode-format error mapping; existing ten `BytecodeLoaderTest` cases and script limits already covered | Added `BytecodeLoaderLimitsTest` and `CompilerErrorLimitsTest`; did not duplicate existing tests |
+| Fixture discovery | `AssertTests`, `CompareTest`, and `CompilerUnitTests` still used hand-maintained `@ValueSource` lists; directory listings contained explicit exclusions and junk companions | Replaced with sorted `@MethodSource` discovery and guard tests |
+| Fixture/test cleanup | Confirmed duplicate `TableTest` methods, unreferenced junk fixtures, cwd `libs`/root scratch writes, global `TimeZone` mutation, and shared `LuaSpecTest` state | Deduplicated `TableTest`, removed confirmed junk, moved relative test I/O into per-test temp directories, restored time zones, isolated spec environments per file |
+| `OperationHelper` error decoding | Confirmed duplicated frame/instruction decoding, `pc <= code.length` off-by-one, and assert-only opcode validation | Extracted shared defensive decoder using `pc < code.length` and explicit operand-mode checks |
+| `LuaInterpreter` resume/normal duplication | Confirmed duplicated conditional jumps, concat finalization, and call-result distribution; bug #13 correctness fixes were already present | Extracted shared helpers preserving existing semantics and added repeated-yield/call-result regressions |
+| Documentation | Confirmed README still said "Using: Don't", 7 exported packages lacked `package-info.java`, stale LuaJ examples/claims remained in public Javadocs, and listed typos were present | Rewrote README, added package docs, corrected stale Javadocs/contracts, and fixed typos |
+| License headers | Missing-header files all exist in upstream/master (including LuaJ/Lua/V8-derived code); none are fork-new | No banner headers added to existing upstream files; existing MIT/BSD license files and jar embedding retained |
+| Outside step 4 / intentionally deferred | Broad section 7.3 refactors (internal.string cycle, factory consolidation, mutable API encapsulation, monolith splits, build-tools self-check), dead-code removals, benchmark consolidation, fuzzing/differential conformance, performance and feature work | Deferred unchanged; no scope creep |
+
+### Implemented changes
+
+- **Interrupt/unwind/debug/loader coverage:** added `InterruptUnwindTest` (15 tests), `DebugHookTest` (6), `SystemBaseLibTest` (8), `ProtectedCallTest` (8), `LuaStateIsolationTest` (3), `LuaThreadErrorCleanupTest` (1), `BytecodeLoaderLimitsTest` (11), and `CompilerErrorLimitsTest` (6).
+- **Refactors:** `OperationHelper` now shares `InstructionOperands`/`getInstructionOperands` with strict `pc < code.length` bounds and safe opcode-mode fallbacks; `LuaInterpreter` shares `conditionalJump`, `finishConcat`/`resumeConcat`, and `writeCallResults` between normal and resumed execution. `OperationHelperTest` (5 tests) and extra `coroutine/regressions.lua` cases cover error attribution, repeated concat yields, fixed/multret calls, and tail calls.
+- **Fixture discovery and tests:** added `TestResources` and discovery guards; retained the existing `verybig` exclusion because its golden `.lc` is stale (documented in code); consolidated duplicate `TableTest` bodies into `TableArrayTest` coverage; removed confirmed junk fixtures (`table-hash-03.lua`, `controlchars.l`, `args.out`, `tmp1.out`, `tmp2.out`, and orphan `perf/*.out`).
+- **Test portability:** `ScriptHelper` now accepts `@TempDir` working directories, closes tracked test files, restores the previous default time zone, and resolves relative test I/O against the temp directory; `IoLib`/`OsLib` test shadows honor that directory. `AssertTests`/`CompareTest`/other `ScriptHelper` users close helpers; `LuaSpecTest` creates one fresh state per spec file; snapshot updates require explicit `-Pcobalt.update` forwarding.
+- **Documentation:** rewrote `README.md` with fork provenance, Java 17/bytecode and instrumentation requirements, build/test/Javadoc/publish commands, JitPack/CC-Legacy coordinate caveats, embedding quick-start, interrupts, module/jar/license details, and real limitations. Added `package-info.java` for all 7 previously undocumented exported packages, fixed stale LuaJ-era docs in `LuaValue`, `LuaTable`, `Varargs`, `LibFunction`, `LuaInterpretedFunction`, `LoadState`, `LuaState`, `LuaDouble`, `LuaC`, and `LuaError`, documented `AutoUnwind`/`SuspendedAction`/`Pause`/`UnwindState`/`DebugFrame.state` and build-tools descriptor contracts, and fixed the listed American English typos (including test `TableOperations` and build-tools typos).
+
+### Verification
+
+- `./gradlew clean build --no-daemon`: **736 tests, 0 failures, 0 errors, 47 expected skips** (46 LuaSpec `:!cobalt` pending cases + disabled `PerformanceTest`); Checker Framework, JaCoCo floor (**96.3% line / 82.6% branch**), `verifyInstrumentedClasses` (**188 classes: 165 source, 23 generated; Java 61**), and `javadoc` all pass.
+- `./gradlew test --rerun-tasks --no-daemon`: **736 tests, 0 failures, 47 expected skips**; no root scratch files (`abc.txt`, `seektest.txt`, `tmp1.out`, `tmp2.out`, `libs`) are left behind.
+- `./gradlew javadoc --no-daemon`: succeeds with no doclint errors and no stale public LuaJ references in touched docs; missing-comment warnings remain for later documentation polish.
+- Configuration cache stored and reused (including dependency-lock/build-cache setup); `git diff --check` passes; Windows `files`/`oslib` remain enabled and passing.
+
+### Deliberate residuals
+
+- The 9 byte-identical lua5.1 fixtures are kept in `assert/lua5.1` and `bytecode-compiler/lua5.1`: they load through different resource roots/roles (runtime script loader vs bytecode golden compiler input) and `files.lua` already has platform-specific divergence; merging them would require changing loader semantics. Duplicate `TableTest` method bodies were safely removed without losing coverage.
+- `verybig.lua/.lc` remains present and excluded from discovery because its golden bytecode metadata is stale; regenerating it was out of scope for this pass.
+- `LuaSpecTest` isolation is per spec file (deterministic order within each file), not per individual `it`; full per-test cloning was not needed because tests within each file intentionally share setup state.
+- Compiler limits that require very large scripts (control-structure offset over ~131k instructions, constructor/function count limits near `MAX_INT`, label/goto limits near 32k) are not unit-tested to avoid slow, memory-heavy fixtures.
+- Multi-return helper asymmetry discovered during the refactor is now explicit and documented in `writeCallResults` (`clearExtrasOnFixed`): normal fixed-result calls leave extras untouched, while resumed calls clear them to `NONE`, matching prior behavior exactly.
