@@ -185,7 +185,8 @@ public final class LuaState {
 	 * @see #handleInterruptWithoutYield()
 	 */
 	public boolean isInterrupted() {
-		return interrupted.get();
+		// Without a handler, interrupt() always throws, so the flag can never be set through the public API.
+		return interruptHandler != null && interrupted.get();
 	}
 
 	/**
