@@ -34,7 +34,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Calendar;
 import java.util.Date;
@@ -60,6 +59,15 @@ public class OsLib {
 	private static final LuaString DATE_TABLE = valueOf("*t");
 
 	private final long startTime = System.nanoTime();
+	private final Path workDir;
+
+	public OsLib() {
+		this(Path.of("").toAbsolutePath());
+	}
+
+	public OsLib(Path workDir) {
+		this.workDir = workDir.toAbsolutePath();
+	}
 
 	public void add(LuaState state) throws LuaError {
 		LuaTable t = RegisteredFunction.bind(new RegisteredFunction[]{
@@ -69,11 +77,11 @@ public class OsLib {
 			RegisteredFunction.ofV("execute", OsLib::execute),
 			RegisteredFunction.of("exit", OsLib::exit),
 			RegisteredFunction.of("getenv", OsLib::getenv),
-			RegisteredFunction.ofV("remove", OsLib::remove),
-			RegisteredFunction.ofV("rename", OsLib::rename),
+			RegisteredFunction.ofV("remove", this::remove),
+			RegisteredFunction.ofV("rename", this::rename),
 			RegisteredFunction.of("setlocale", OsLib::setlocale),
 			RegisteredFunction.ofV("time", OsLib::time),
-			RegisteredFunction.ofV("tmpname", OsLib::tmpname),
+			RegisteredFunction.ofV("tmpname", this::tmpname),
 		});
 
 		LibFunction.setGlobalLibrary(state, "os", t);
@@ -151,8 +159,8 @@ public class OsLib {
 		return val != null ? valueOf(val) : Constants.NIL;
 	}
 
-	private static Varargs remove(LuaState state, Varargs args) throws LuaError {
-		Path file = Paths.get(args.first().checkString());
+	private Varargs remove(LuaState state, Varargs args) throws LuaError {
+		Path file = workDir.resolve(args.first().checkString()).normalize();
 
 		try {
 			Files.delete(file);
@@ -164,12 +172,12 @@ public class OsLib {
 		}
 	}
 
-	private static Varargs rename(LuaState state, Varargs args) throws LuaError {
-		String from = args.arg(1).checkString();
-		String to = args.arg(2).checkString();
+	private Varargs rename(LuaState state, Varargs args) throws LuaError {
+		Path from = workDir.resolve(args.arg(1).checkString()).normalize();
+		Path to = workDir.resolve(args.arg(2).checkString()).normalize();
 
 		try {
-			Files.move(Paths.get(from), Paths.get(to), StandardCopyOption.REPLACE_EXISTING);
+			Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
 			return Constants.TRUE;
 		} catch (IOException e) {
 			return errorResult(e);
@@ -186,9 +194,10 @@ public class OsLib {
 		return valueOf(formatTime(args.first().isNil() ? null : args.arg(1).checkTable()));
 	}
 
-	private static Varargs tmpname(LuaState state, Varargs args) {
+	private Varargs tmpname(LuaState state, Varargs args) {
 		try {
-			Path path = Files.createTempFile(null, "cobalt");
+			Files.createDirectories(workDir);
+			Path path = Files.createTempFile(workDir, null, "cobalt");
 			path.toFile().deleteOnExit();
 			return valueOf(path.toString());
 		} catch (IOException e) {

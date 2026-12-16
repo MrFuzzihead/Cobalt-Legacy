@@ -71,6 +71,7 @@ public class ProtectionTest {
 	@AfterEach
 	public void tearDown() {
 		interrupt.cancel(true);
+		helpers.close();
 	}
 
 	@Timeout(3)

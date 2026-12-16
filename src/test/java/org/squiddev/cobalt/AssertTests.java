@@ -24,19 +24,27 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.squiddev.cobalt.compiler.CompileException;
 import org.squiddev.cobalt.compiler.LuaBytecodeFormat;
 import org.squiddev.cobalt.function.LibFunction;
 import org.squiddev.cobalt.lib.Bit32Lib;
 import org.squiddev.cobalt.lib.Utf8Lib;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 
 /**
@@ -44,83 +52,81 @@ import static org.squiddev.cobalt.ValueFactory.valueOf;
  */
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 public class AssertTests {
+	@TempDir
+	Path tempDir;
+
+	static List<String> tableFixtures() {
+		return TestResources.discover("/assert/table/", ".lua", Set.of());
+	}
+
+	static List<String> mainFixtures() {
+		return TestResources.discover("/assert/", ".lua", Set.of());
+	}
+
+	static List<String> lua51Fixtures() {
+		// Skip api, big and main: these require a standalone interpreter or the C test harness.
+		return TestResources.discover("/assert/lua5.1/", ".lua", Set.of("api", "big", "main"));
+	}
+
+	static List<String> lua53Fixtures() {
+		return TestResources.discover("/assert/lua5.3/", ".lua", Set.of());
+	}
+
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {"table-hash-01", "table-hash-02"})
+	@MethodSource("tableFixtures")
 	public void tables(String name) throws IOException, CompileException, LuaError, InterruptedException {
-		ScriptHelper helpers = new ScriptHelper("/assert/table/");
-		helpers.setup();
-		helpers.runWithDump(name);
+		try (ScriptHelper helpers = new ScriptHelper("/assert/table/", tempDir)) {
+			helpers.setup();
+			helpers.runWithDump(name);
+		}
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"debug",
-		"debug-getinfo",
-		"debug-upvalue",
-		"gc",
-		"immutable",
-		"invalid-tailcall",
-		"lex-context",
-		"lex-number",
-		"setlist",
-		"string-issues",
-		"time",
-		"traceback",
-	})
+	@MethodSource("mainFixtures")
 	public void main(String name) throws IOException, CompileException, LuaError, InterruptedException {
-		ScriptHelper helpers = new ScriptHelper("/assert/");
-		helpers.setup();
-		helpers.runWithDump(name);
+		try (ScriptHelper helpers = new ScriptHelper("/assert/", tempDir)) {
+			helpers.setup();
+			helpers.runWithDump(name);
+		}
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		// Skip all, api, big and main
-		"attrib",
-		"calls",
-		"checktable",
-		"closure",
-		"code",
-		"constructs",
-		"db",
-		"errors",
-		"events",
-		"files",
-		"gc",
-		"literals",
-		"locals",
-		"math",
-		"nextvar",
-		"pm",
-		"sort",
-		"verybig",
-	})
+	@MethodSource("lua51Fixtures")
 	public void lua51(String name) throws Exception {
-		new File("libs").mkdirs();
-		new File("libs/P1").mkdirs();
+		Files.createDirectories(tempDir.resolve("libs/P1"));
 
-		ScriptHelper helpers = new ScriptHelper("/assert/lua5.1/");
-		helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
-		helpers.globals.rawset("mkdir", LibFunction.create((state, arg) -> valueOf(new File(arg.checkString()).mkdirs())));
+		try (ScriptHelper helpers = new ScriptHelper("/assert/lua5.1/", tempDir)) {
+			helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
+			helpers.globals.rawset("mkdir", LibFunction.create((state, arg) -> valueOf(helpers.resolvePath(arg.checkString()).toFile().mkdirs())));
 
-		// TODO: Move this into the debug library
-		((LuaTable) helpers.globals.rawget("debug")).rawset("debug", LibFunction.create(s -> Constants.NIL));
+			// TODO: Move this into the debug library
+			((LuaTable) helpers.globals.rawget("debug")).rawset("debug", LibFunction.create(s -> Constants.NIL));
 
-		helpers.runWithDump(name);
+			helpers.runWithDump(name);
+		}
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"db",
-		"nextvar",
-		"tpack",
-	})
+	@MethodSource("lua53Fixtures")
 	public void lua53(String name) throws Exception {
-		ScriptHelper helpers = new ScriptHelper("/assert/lua5.3/");
-		helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
-		Bit32Lib.add(helpers.state);
-		Utf8Lib.add(helpers.state);
+		try (ScriptHelper helpers = new ScriptHelper("/assert/lua5.3/", tempDir)) {
+			helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
+			Bit32Lib.add(helpers.state);
+			Utf8Lib.add(helpers.state);
 
-		helpers.runWithDump(name);
+			helpers.runWithDump(name);
+		}
+	}
+
+	@Test
+	public void discoveryGuards() {
+		assertEquals(List.of("table-hash-01", "table-hash-02"), tableFixtures());
+		assertEquals(12, mainFixtures().size());
+		assertEquals(18, lua51Fixtures().size());
+		assertFalse(lua51Fixtures().contains("api"));
+		assertFalse(lua51Fixtures().contains("big"));
+		assertFalse(lua51Fixtures().contains("main"));
+		assertTrue(lua51Fixtures().contains("attrib"));
+		assertEquals(List.of("db", "nextvar", "tpack"), lua53Fixtures());
 	}
 }

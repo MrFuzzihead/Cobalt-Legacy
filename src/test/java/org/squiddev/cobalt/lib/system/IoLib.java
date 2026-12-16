@@ -32,6 +32,7 @@ import org.squiddev.cobalt.lib.CoreLibraries;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
@@ -198,6 +199,8 @@ public class IoLib {
 
 	private final InputStream stdin;
 	private final PrintStream stdout;
+	private final Path workDir;
+	private final java.util.List<LuaFile> openFiles = new java.util.ArrayList<>();
 	private LuaFile inFile = null;
 	private LuaFile outFile = null;
 	private LuaFile errFile = null;
@@ -205,8 +208,23 @@ public class IoLib {
 	private LuaTable fileMethods;
 
 	public IoLib(InputStream stdin, PrintStream stdout) {
+		this(Path.of("").toAbsolutePath(), stdin, stdout);
+	}
+
+	public IoLib(Path workDir, InputStream stdin, PrintStream stdout) {
+		this.workDir = workDir.toAbsolutePath();
 		this.stdin = stdin;
 		this.stdout = stdout;
+	}
+
+	void closeFiles() {
+		for (LuaFile file : openFiles) {
+			try {
+				file.close();
+			} catch (IOException ignored) {
+			}
+		}
+		openFiles.clear();
 	}
 
 	public void add(LuaState state) throws LuaError {
@@ -554,6 +572,7 @@ public class IoLib {
 		boolean isStdFile = "-".equals(filename);
 		boolean isRead = mode.startsWith("r");
 		if (isStdFile) return isRead ? new LuaFile(stdin, true) : new LuaFile(stdout, true);
+		filename = workDir.resolve(filename).normalize().toString();
 
 		boolean isAppend = mode.startsWith("a");
 		boolean isUpdate = mode.indexOf("+") > 0;
@@ -565,7 +584,9 @@ public class IoLib {
 			if (!isRead && !isUpdate) f.setLength(0);
 		}
 
-		return new LuaFile(f);
+		LuaFile file = new LuaFile(f);
+		openFiles.add(file);
+		return file;
 	}
 
 	// ------------- file reading utilitied ------------------

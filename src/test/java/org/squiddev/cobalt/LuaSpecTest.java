@@ -30,91 +30,113 @@ public class LuaSpecTest {
 	private static final Logger LOGGER = Logger.getLogger(LuaSpecTest.class.getName());
 	private static final Path ROOT = Path.of("src", "test", "resources", "spec");
 	private static final Pattern TAG = Pattern.compile(":([^ ]+)");
-	private final LuaState state;
-	private final LuaTable env;
-
-	private List<DynamicNode> nodes;
 
 	private static String stripTags(String name) {
 		return TAG.matcher(name).replaceAll("");
 	}
 
-	public LuaSpecTest() throws IOException, LuaError, CompileException {
-		state = LuaState.builder().errorReporter((error, message) -> LOGGER.log(Level.WARNING, message.get(), error)).build();
-		env = state.globals();
-		CoreLibraries.debugGlobals(state);
-		new SystemBaseLib(x -> null, System.in, System.out).add(state);
-		Bit32Lib.add(state);
-		TestLib.add(env);
+	/**
+	 * Each spec file gets its own Lua state so mutations to globals, metatables, hooks and package.loaded cannot leak
+	 * between files. Tests within a file run deterministically in declaration order.
+	 */
+	private static final class SpecEnvironment {
+		private final LuaState state;
+		private final LuaTable env;
+		private List<DynamicNode> nodes;
 
-		// Set the "arg" global as we've have some tests which need it.
-		env.rawset("arg", new LuaTable());
+		private SpecEnvironment() throws IOException, LuaError, CompileException {
+			state = LuaState.builder().errorReporter((error, message) -> LOGGER.log(Level.WARNING, message.get(), error)).build();
+			env = state.globals();
+			CoreLibraries.debugGlobals(state);
+			new SystemBaseLib(x -> null, System.in, System.out).add(state);
+			Bit32Lib.add(state);
+			TestLib.add(env);
 
-		try (InputStream is = new BufferedInputStream(Files.newInputStream(ROOT.resolve("_prelude.lua")))) {
-			var expect = LoadState.load(state, is, "@_prelude.lua", env);
-			LuaThread.runMain(state, expect);
+			// Set the "arg" global as we have some tests which need it.
+			env.rawset("arg", new LuaTable());
+
+			try (InputStream is = new BufferedInputStream(Files.newInputStream(ROOT.resolve("_prelude.lua")))) {
+				var expect = LoadState.load(state, is, "@_prelude.lua", env);
+				LuaThread.runMain(state, expect);
+			}
+
+			// Add 5.1's newproxy for creating new userdata instances.
+			env.rawset("newproxy", RegisteredFunction.of("newproxy", state -> ValueFactory.userdataOf(new Object())).create());
+
+			env.rawset("describe", RegisteredFunction.of("describe", (state, arg1, function) -> {
+				String name = arg1.checkString();
+				if (nodes == null) throw new LuaError("Cannot register tests at this stage");
+
+				List<DynamicNode> oldNodes = nodes;
+				List<DynamicNode> newNodes = nodes = new ArrayList<>();
+				try {
+					LuaThread.runMain(state, function.checkFunction());
+				} finally {
+					nodes = oldNodes;
+				}
+
+				nodes.add(filterNode(name, DynamicContainer.dynamicContainer(stripTags(name), newNodes)));
+
+				return Constants.NIL;
+			}).create());
+
+			env.rawset("it", RegisteredFunction.of("it", (state, arg1, arg2) -> {
+				String name = arg1.checkString();
+				LuaFunction function = arg2.checkFunction();
+				if (nodes == null) throw new LuaError("Cannot register tests at this stage");
+
+				nodes.add(filterNode(name, DynamicTest.dynamicTest(stripTags(name), () -> {
+					// Run each test in a clean coroutine.
+					LuaThread thread = new LuaThread(state, function);
+					Varargs result = LuaThread.run(thread, Constants.NONE);
+					if (thread.isAlive()) throw new AssertionError("Thread unexpected yielded with " + result);
+				})));
+
+				return Constants.NIL;
+			}).create());
+
+			env.rawset("pending", RegisteredFunction.of("pending", (state, arg1, arg2) -> {
+				String name = arg1.checkString();
+				arg2.checkFunction();
+				if (nodes == null) throw new LuaError("Cannot register tests at this stage");
+
+				nodes.add(DynamicTest.dynamicTest(stripTags(name), () -> Assumptions.assumeFalse(false, "Test is 'pending'.")));
+
+				return Constants.NIL;
+			}).create());
+
+			env.rawset("fail", RegisteredFunction.of("fail", (state, arg) -> {
+				var frame = state.getCurrentThread().getDebugState().getFrame(2);
+				if (frame != null && frame.stack != null) {
+					var values = frame.stack;
+					for (int i = 0; i < values.length; i++) {
+						var value = values[i];
+						var local = frame.closure.getPrototype().getLocalName(i + 1, frame.pc);
+						if (!value.isNil() || local != null) System.out.printf("% 2d => %s [%s]\n", i, values[i], local);
+					}
+				}
+				throw assertionFailure()
+					.message(arg.checkString())
+					.reason(DebugHelpers.traceback(state.getCurrentThread(), 0))
+					.build();
+			}).create());
 		}
 
-		// Add 5.1's newproxy for creating new userdata instances.
-		env.rawset("newproxy", RegisteredFunction.of("newproxy", state -> ValueFactory.userdataOf(new Object())).create());
-
-		env.rawset("describe", RegisteredFunction.of("describe", (state, arg1, function) -> {
-			String name = arg1.checkString();
-			if (nodes == null) throw new LuaError("Cannot register tests at this stage");
-
-			List<DynamicNode> oldNodes = nodes;
-			List<DynamicNode> newNodes = nodes = new ArrayList<>();
-			try {
-				LuaThread.runMain(state, function.checkFunction());
-			} finally {
-				nodes = oldNodes;
-			}
-
-			nodes.add(filterNode(name, DynamicContainer.dynamicContainer(stripTags(name), newNodes)));
-
-			return Constants.NIL;
-		}).create());
-
-		env.rawset("it", RegisteredFunction.of("it", (state, arg1, arg2) -> {
-			String name = arg1.checkString();
-			LuaFunction function = arg2.checkFunction();
-			if (nodes == null) throw new LuaError("Cannot register tests at this stage");
-
-			nodes.add(filterNode(name, DynamicTest.dynamicTest(stripTags(name), () -> {
-				// Run each test in a clean coroutine.
-				LuaThread thread = new LuaThread(state, function);
-				Varargs result = LuaThread.run(thread, Constants.NONE);
-				if (thread.isAlive()) throw new AssertionError("Thread unexpected yielded with " + result);
-			})));
-
-			return Constants.NIL;
-		}).create());
-
-		env.rawset("pending", RegisteredFunction.of("pending", (state, arg1, arg2) -> {
-			String name = arg1.checkString();
-			arg2.checkFunction();
-			if (nodes == null) throw new LuaError("Cannot register tests at this stage");
-
-			nodes.add(DynamicTest.dynamicTest(stripTags(name), () -> Assumptions.assumeFalse(false, "Test is 'pending'.")));
-
-			return Constants.NIL;
-		}).create());
-
-		env.rawset("fail", RegisteredFunction.of("fail", (state, arg) -> {
-			var frame = state.getCurrentThread().getDebugState().getFrame(2);
-			if (frame != null && frame.stack != null) {
-				var values = frame.stack;
-				for (int i = 0; i < values.length; i++) {
-					var value = values[i];
-					var local = frame.closure.getPrototype().getLocalName(i + 1, frame.pc);
-					if (!value.isNil() || local != null) System.out.printf("% 2d => %s [%s]\n", i, values[i], local);
+		private Stream<DynamicNode> loadSpec(Path path) {
+			List<DynamicNode> result;
+			try (InputStream stream = Files.newInputStream(path)) {
+				LuaFunction function = LoadState.load(state, stream, "@" + path.getFileName(), env);
+				result = this.nodes = new ArrayList<>();
+				try {
+					LuaThread.runMain(state, function);
+				} finally {
+					this.nodes = null;
 				}
+			} catch (IOException | CompileException | LuaError e) {
+				throw new RuntimeException("Failed to load " + path, e);
 			}
-			throw assertionFailure()
-				.message(arg.checkString())
-				.reason(DebugHelpers.traceback(state.getCurrentThread(), 0))
-				.build();
-		}).create());
+			return result.stream();
+		}
 	}
 
 	private static boolean checkTags(String name) {
@@ -182,26 +204,22 @@ public class LuaSpecTest {
 
 	@TestFactory
 	public Stream<DynamicNode> getTests() throws IOException {
-		return Files.walk(ROOT)
-			.filter(x -> x.getFileName().toString().endsWith("_spec.lua"))
-			.flatMap(path -> {
-				LuaFunction function;
-				try (InputStream stream = Files.newInputStream(path)) {
-					function = LoadState.load(state, stream, "@" + path.getFileName(), env);
-				} catch (IOException | CompileException | LuaError e) {
-					throw new RuntimeException("Failed to load " + path, e);
-				}
+		List<Path> specFiles;
+		try (Stream<Path> paths = Files.walk(ROOT)) {
+			specFiles = paths
+				.filter(x -> x.getFileName().toString().endsWith("_spec.lua"))
+				.sorted()
+				.toList();
+		}
 
-				List<DynamicNode> nodes = this.nodes = new ArrayList<>();
-				try {
-					LuaThread.runMain(state, function);
-				} catch (LuaError e) {
-					throw new RuntimeException(e);
-				} finally {
-					this.nodes = null;
-				}
-
-				return nodes.stream();
-			});
+		List<DynamicNode> tests = new ArrayList<>();
+		for (Path path : specFiles) {
+			try {
+				new SpecEnvironment().loadSpec(path).forEach(tests::add);
+			} catch (IOException | LuaError | CompileException e) {
+				throw new RuntimeException("Failed to initialize spec " + path, e);
+			}
+		}
+		return tests.stream();
 	}
 }

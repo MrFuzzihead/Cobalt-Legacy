@@ -24,12 +24,34 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.squiddev.cobalt.compiler.LuaBytecodeFormat;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 public class CompareTest {
+	@TempDir
+	Path tempDir;
+
+	static List<String> errorFixtures() {
+		// args is a shared helper required by the error fixtures, not a standalone test.
+		return TestResources.discoverPaired("/compare/errors/", ".lua", ".out", Set.of("args"));
+	}
+
+	static List<String> libraryFixtures() {
+		return TestResources.discoverPaired("/compare/", ".lua", ".out", Set.of());
+	}
+
 	/**
 	 * Test argument type check errors
 	 * <p>
@@ -37,13 +59,12 @@ public class CompareTest {
 	 * the installed C-based lua environment.
 	 */
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"baselibargs", "coroutinelibargs", "iolibargs", "mathlibargs", "modulelibargs", "operators", "stringlibargs", "tablelibargs",
-	})
+	@MethodSource("errorFixtures")
 	public void errors(String name) throws Exception {
-		ScriptHelper helpers = new ScriptHelper("/compare/errors/");
-		helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
-		helpers.runComparisonTest(name);
+		try (ScriptHelper helpers = new ScriptHelper("/compare/errors/", tempDir)) {
+			helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
+			helpers.runComparisonTest(name);
+		}
 	}
 
 	/**
@@ -53,14 +74,20 @@ public class CompareTest {
 	 * the installed C-based lua environment.
 	 */
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"baselib", "coroutinelib", "debuglib", "errors", "iolib", "format", "functions", "manyupvals", "mathlib",
-		"metatags", "oslib", "stringlib", "tablelib", "tailcalls", "traceback", "upvalues", "vm",
-		"string_pack",
-	})
+	@MethodSource("libraryFixtures")
 	public void libs(String name) throws Exception {
-		ScriptHelper helpers = new ScriptHelper("/compare/");
-		helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
-		helpers.runComparisonTest(name);
+		try (ScriptHelper helpers = new ScriptHelper("/compare/", tempDir)) {
+			helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
+			helpers.runComparisonTest(name);
+		}
+	}
+
+	@Test
+	public void discoveryGuards() {
+		assertEquals(8, errorFixtures().size());
+		assertFalse(errorFixtures().contains("args"));
+		assertEquals(18, libraryFixtures().size());
+		assertEquals("baselib", libraryFixtures().get(0));
+		assertTrue(libraryFixtures().contains("string_pack"));
 	}
 }

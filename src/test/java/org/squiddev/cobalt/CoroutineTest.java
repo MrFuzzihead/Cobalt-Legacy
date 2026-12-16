@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,6 +49,11 @@ import static org.junit.jupiter.api.Assertions.fail;
 @Timeout(1)
 public class CoroutineTest {
 	private final ScriptHelper helpers = new ScriptHelper("/coroutine/");
+
+	@AfterEach
+	public void tearDown() {
+		helpers.close();
+	}
 
 	public static String[] getTests() {
 		return new String[]{

@@ -37,22 +37,49 @@ import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.TimeZone;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
-public class ScriptHelper {
+public class ScriptHelper implements AutoCloseable {
 	private final String subdir;
+	private final Path workDir;
+	private final boolean ownsWorkDir;
 	public LuaState state;
 	public LuaTable globals;
+	private TimeZone previousTimeZone;
 
 	private final DelegatingOutputStream stdout = new DelegatingOutputStream(System.out);
 	private final PrintStream stdoutStream = new PrintStream(stdout);
 
 	public ScriptHelper(String subdir) {
+		this(subdir, null);
+	}
+
+	public ScriptHelper(String subdir, Path workDir) {
 		this.subdir = subdir;
+		if (workDir == null) {
+			try {
+				this.workDir = Files.createTempDirectory("cobalt-test-").toAbsolutePath();
+			} catch (IOException e) {
+				throw new UncheckedIOException("Failed to create test working directory", e);
+			}
+			this.ownsWorkDir = true;
+		} else {
+			this.workDir = workDir.toAbsolutePath();
+			this.ownsWorkDir = false;
+		}
+	}
+
+	/**
+	 * Resolves a script-provided path against this test's working directory, leaving absolute paths untouched.
+	 */
+	public Path resolvePath(String filename) {
+		return workDir.resolve(filename).normalize();
 	}
 
 	public void setup() throws LuaError {
@@ -74,9 +101,33 @@ public class ScriptHelper {
 	private void setupCommon(LuaState state) throws LuaError {
 		this.state = state;
 		globals = state.globals();
-		SystemLibraries.debugGlobals(state, this::load, new VoidInputStream(), stdoutStream);
+		SystemLibraries.debugGlobals(state, this::load, new VoidInputStream(), stdoutStream, workDir);
 		globals.rawset("id_", LibFunction.createV((state$, args) -> args));
+		if (previousTimeZone == null) previousTimeZone = TimeZone.getDefault();
 		TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.UTC));
+	}
+
+	@Override
+	public void close() {
+		if (state != null) SystemLibraries.closeFiles(state);
+		if (previousTimeZone != null) {
+			TimeZone.setDefault(previousTimeZone);
+			previousTimeZone = null;
+		}
+		if (ownsWorkDir) deleteRecursively(workDir);
+	}
+
+	private static void deleteRecursively(Path dir) {
+		if (!Files.exists(dir)) return;
+		try (Stream<Path> paths = Files.walk(dir)) {
+			paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+				try {
+					Files.deleteIfExists(path);
+				} catch (IOException ignored) {
+				}
+			});
+		} catch (IOException ignored) {
+		}
 	}
 
 	private InputStream load(String filename) {
@@ -89,7 +140,7 @@ public class ScriptHelper {
 			if (stream != null) return stream;
 		}
 
-		return ResourceLoader.FILES.load(filename);
+		return ResourceLoader.FILES.load(resolvePath(filename).toString());
 	}
 
 	/**
@@ -113,8 +164,8 @@ public class ScriptHelper {
 			actualOutput = actualOutput.replaceAll("\r\n", "\n");
 			expectedOutput = expectedOutput.replaceAll("\r\n", "\n");
 
-			if (Boolean.getBoolean("cobalt.update") && !expectedOutput.equals(actualOutput)) {
-				Files.writeString(Path.of("src/test/resources", subdir, testName + ".out"), actualOutput);
+			if (TestResources.isUpdateRequested() && !expectedOutput.equals(actualOutput)) {
+				Files.writeString(TestResources.sourceResource(subdir, testName + ".out"), actualOutput);
 			}
 
 			assertEquals(expectedOutput, actualOutput);

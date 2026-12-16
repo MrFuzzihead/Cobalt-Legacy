@@ -271,6 +271,7 @@ tasks.withType(JavaCompile::class) {
 
 tasks.test {
 	useJUnitPlatform()
+	providers.gradleProperty("cobalt.update").orNull?.let { systemProperty("cobalt.update", it) }
 	maxHeapSize = "1g"
 	timeout.set(Duration.ofMinutes(15))
 	maxParallelForks = 1

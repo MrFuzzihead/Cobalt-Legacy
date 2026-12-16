@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
@@ -44,6 +45,11 @@ public class PerformanceTest {
 	public void setup() throws LuaError {
 		helpers = new ScriptHelper("/perf/");
 		helpers.setupQuiet();
+	}
+
+	@AfterEach
+	public void tearDown() {
+		helpers.close();
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
