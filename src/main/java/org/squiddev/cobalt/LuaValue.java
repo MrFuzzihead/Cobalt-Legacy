@@ -67,7 +67,7 @@ import static org.squiddev.cobalt.Constants.*;
  * } </pre>
  * <p>
  * To supply variable arguments or get multiple return values, use
- * {@link LuaFunction#invoke(LuaState, Varargs)}
+ * {@code Dispatch.invoke(LuaState, LuaValue, Varargs)}
  * <pre> {@code
  * LuaValue modf = globals.get("math").get("modf");
  * Varargs r = modf.invoke( d );

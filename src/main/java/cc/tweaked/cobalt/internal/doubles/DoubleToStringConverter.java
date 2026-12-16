@@ -82,23 +82,23 @@ public final class DoubleToStringConverter {
 	 * When converting to precision mode the converter may add
 	 * max_leading_padding_zeroes before returning the number in exponential
 	 * format.
-	 * <p/>
-	 * Example with maxLeadingZeroes = 6.<br/>
+	 * <p>
+	 * Example with maxLeadingZeroes = 6.<br>
 	 * <code>
-	 * toPrecision(0.0000012345, 2) -> "0.0000012"<br/>
-	 * toPrecision(0.00000012345, 2) -> "1.2e-7"<br/>
+	 * toPrecision(0.0000012345, 2) -> "0.0000012"<br>
+	 * toPrecision(0.00000012345, 2) -> "1.2e-7"<br>
 	 * </code>
-	 * <p/>
+	 * <p>
 	 * Similarily the converter may add up to
 	 * maxTrailingZeroes in precision mode to avoid
 	 * returning an exponential representation. A zero added by the
 	 * <code>EMIT_TRAILING_ZERO_AFTER_POINT</code> flag is counted for this limit.
-	 * <p/>
-	 * Examples for maxTrailingZeroes = 1:<br/>
+	 * <p>
+	 * Examples for maxTrailingZeroes = 1:<br>
 	 * <code>
-	 * toPrecision(230.0, 2) -> "230"<br/>
-	 * toPrecision(230.0, 2) -> "230."  with EMIT_TRAILING_DECIMAL_POINT.<br/>
-	 * toPrecision(230.0, 2) -> "2.3e2" with EMIT_TRAILING_ZERO_AFTER_POINT.<br/>
+	 * toPrecision(230.0, 2) -> "230"<br>
+	 * toPrecision(230.0, 2) -> "230."  with EMIT_TRAILING_DECIMAL_POINT.<br>
+	 * toPrecision(230.0, 2) -> "2.3e2" with EMIT_TRAILING_ZERO_AFTER_POINT.<br>
 	 * </code>
 	 */
 
@@ -238,7 +238,7 @@ public final class DoubleToStringConverter {
 
 	/**
 	 * Creates a decimal representation (i.e 1234.5678).
-	 * <p/>
+	 * <p>
 	 *
 	 * @param digitsAfterPoint width of fractional part, must always be big enough to print all digits passed
 	 */
@@ -357,43 +357,44 @@ public final class DoubleToStringConverter {
 	/**
 	 * Computes a decimal representation with a fixed number of digits after the
 	 * decimal point. The last emitted digit is rounded.
-	 * <p/>
-	 * <b>Examples:</b><br/>
+	 * <p>
+	 * <b>Examples:</b><br>
 	 * <code>
-	 * toFixed(3.12, 1) -> "3.1"<br/>
-	 * toFixed(3.1415, 3) -> "3.142"<br/>
-	 * toFixed(1234.56789, 4) -> "1234.5679"<br/>
-	 * toFixed(1.23, 5) -> "1.23000"<br/>
-	 * toFixed(0.1, 4) -> "0.1000"<br/>
-	 * toFixed(1e30, 2) -> "1000000000000000019884624838656.00"<br/>
-	 * toFixed(0.1, 30) -> "0.100000000000000005551115123126"<br/>
-	 * toFixed(0.1, 17) -> "0.10000000000000001"<br/>
+	 * toFixed(3.12, 1) -> "3.1"<br>
+	 * toFixed(3.1415, 3) -> "3.142"<br>
+	 * toFixed(1234.56789, 4) -> "1234.5679"<br>
+	 * toFixed(1.23, 5) -> "1.23000"<br>
+	 * toFixed(0.1, 4) -> "0.1000"<br>
+	 * toFixed(1e30, 2) -> "1000000000000000019884624838656.00"<br>
+	 * toFixed(0.1, 30) -> "0.100000000000000005551115123126"<br>
+	 * toFixed(0.1, 17) -> "0.10000000000000001"<br>
 	 * </code>
-	 * <p/>
+	 * <p>
 	 * If <code>requestedDigits</code> equals 0, then the tail of the result depends on
 	 * the <code>EMIT_TRAILING_DECIMAL_POINT</code> and <code>EMIT_TRAILING_ZERO_AFTER_POINT</code>.
-	 * <p/>
+	 * <p>
 	 * Examples, for requestedDigits == 0,
-	 * let <code>EMIT_TRAILING_DECIMAL_POINT</code> and <code>EMIT_TRAILING_ZERO_AFTER_POINT</code> be<br/>
+	 * let <code>EMIT_TRAILING_DECIMAL_POINT</code> and <code>EMIT_TRAILING_ZERO_AFTER_POINT</code> be<br>
 	 * <table>
+	 *   <caption>Trailing decimal point and zero examples</caption>
 	 *   <tr><td>false and false: then</td> <td> 123.45 -> 123   </td></tr>
-	 *   <tr><td/>                          <td> 0.678 -> 1      </td></tr>
+	 *   <tr><td></td>                          <td> 0.678 -> 1      </td></tr>
 	 *   <tr><td>true and false: then</td>  <td> 123.45 -> 123.  </td></tr>
-	 *   <tr><td/>                          <td> 0.678 -> 1.     </td></tr>
+	 *   <tr><td></td>                          <td> 0.678 -> 1.     </td></tr>
 	 *   <tr><td>true and true: then</td>   <td> 123.45 -> 123.0 </td></tr>
-	 *   <tr><td/>                          <td> 0.678 -> 1.0    </td></tr>
+	 *   <tr><td></td>                          <td> 0.678 -> 1.0    </td></tr>
 	 * </table>
-	 * <p/>
+	 * <p>
 	 *
 	 * @param requestedDigits the number of digits to the right of the decimal point, the last emitted digit is rounded
 	 * @param formatOptions
 	 * @throws IllegalArgumentException if <code>requestedDigits > MAX_FIXED_DIGITS_BEFORE_POINT</code> or
 	 *                                  if <code>value > 10^MAX_FIXED_DIGITS_BEFORE_POINT</code>
-	 *                                  <p/>
+	 *                                  <p>
 	 *                                  These two conditions imply that the result for non-special values
-	 *                                  never contains more than<br/>
+	 *                                  never contains more than<br>
 	 *                                  <code>1 + MAX_FIXED_DIGITS_BEFORE_POINT + 1 +
-	 *                                  MAX_FIXED_DIGITS_AFTER_POINT</code><br/>
+	 *                                  MAX_FIXED_DIGITS_AFTER_POINT</code><br>
 	 *                                  characters (one additional character for the sign, and one for the decimal point).
 	 */
 	public static void toFixed(double value, int requestedDigits, FormatOptions formatOptions, Buffer resultBuilder) {
@@ -423,20 +424,20 @@ public final class DoubleToStringConverter {
 	/**
 	 * Computes a representation in exponential format with <code>requestedDigits</code>
 	 * after the decimal point. The last emitted digit is rounded.
-	 * <p/>
+	 * <p>
 	 * Examples with <b>EMIT_POSITIVE_EXPONENT_SIGN</b> deactivated, and
 	 * exponent_character set to <code>'e'</code>.
-	 * <p/>
+	 * <p>
 	 * <code>
-	 * toExponential(3.12, 1) -> "3.1e0"<br/>
-	 * toExponential(5.0, 3) -> "5.000e0"<br/>
-	 * toExponential(0.001, 2) -> "1.00e-3"<br/>
-	 * toExponential(3.1415, 4) -> "3.1415e0"<br/>
-	 * toExponential(3.1415, 3) -> "3.142e0"<br/>
-	 * toExponential(123456789000000, 3) -> "1.235e14"<br/>
+	 * toExponential(3.12, 1) -> "3.1e0"<br>
+	 * toExponential(5.0, 3) -> "5.000e0"<br>
+	 * toExponential(0.001, 2) -> "1.00e-3"<br>
+	 * toExponential(3.1415, 4) -> "3.1415e0"<br>
+	 * toExponential(3.1415, 3) -> "3.142e0"<br>
+	 * toExponential(123456789000000, 3) -> "1.235e14"<br>
 	 * toExponential(1000000000000000019884624838656.0, 32) ->
-	 * "1.00000000000000001988462483865600e30"<br/>
-	 * toExponential(1234, 0) -> "1e3"<br/>
+	 * "1.00000000000000001988462483865600e30"<br>
+	 * toExponential(1234, 0) -> "1e3"<br>
 	 * </code>
 	 *
 	 * @param requestedDigits number of digits after the decimal point(last digit rounded)
@@ -475,42 +476,42 @@ public final class DoubleToStringConverter {
 	 * either in exponential or decimal format, depending on
 	 * PrecisionPolicy.max{Leading|Trailing}Zeros (given to the
 	 * constructor).
-	 * <p/>
+	 * <p>
 	 * The last computed digit is rounded.
 	 * </p>
 	 * Example with PrecisionPolicy.maxLeadingZeros = 6.
-	 * <p/>
+	 * <p>
 	 * <code>
-	 * toPrecision(0.0000012345, 2) -> "0.0000012"<br/>
-	 * toPrecision(0.00000012345, 2) -> "1.2e-7"<br/>
+	 * toPrecision(0.0000012345, 2) -> "0.0000012"<br>
+	 * toPrecision(0.00000012345, 2) -> "1.2e-7"<br>
 	 * </code>
-	 * <p/>
+	 * <p>
 	 * Similarily the converter may add up to
 	 * PrecisionPolicy.maxTrailingZeros in precision mode to avoid
 	 * returning an exponential representation. A zero added by the
 	 * <b>EMIT_TRAILING_ZERO_AFTER_POINT</b> flag is counted for this limit.
-	 * <p/>
+	 * <p>
 	 * Examples for PrecisionPolicy.maxTrailingZeros = 1:
 	 * </p>
 	 * <code>
-	 * toPrecision(230.0, 2) -> "230"<br/>
-	 * toPrecision(230.0, 2) -> "230."  with EMIT_TRAILING_DECIMAL_POINT.<br/>
-	 * toPrecision(230.0, 2) -> "2.3e2" with EMIT_TRAILING_ZERO_AFTER_POINT.<br/>
+	 * toPrecision(230.0, 2) -> "230"<br>
+	 * toPrecision(230.0, 2) -> "230."  with EMIT_TRAILING_DECIMAL_POINT.<br>
+	 * toPrecision(230.0, 2) -> "2.3e2" with EMIT_TRAILING_ZERO_AFTER_POINT.<br>
 	 * </code>
-	 * <p/>
+	 * <p>
 	 * Examples for PrecisionPolicy.maxTrailingZeros = 3, and no
 	 * EMIT_TRAILING_ZERO_AFTER_POINT:
 	 * </p>
 	 * <code>
-	 * toPrecision(123450.0, 6) -> "123450"<br/>
-	 * toPrecision(123450.0, 5) -> "123450"<br/>
-	 * toPrecision(123450.0, 4) -> "123500"<br/>
-	 * toPrecision(123450.0, 3) -> "123000"<br/>
-	 * toPrecision(123450.0, 2) -> "1.2e5"<br/>
+	 * toPrecision(123450.0, 6) -> "123450"<br>
+	 * toPrecision(123450.0, 5) -> "123450"<br>
+	 * toPrecision(123450.0, 4) -> "123500"<br>
+	 * toPrecision(123450.0, 3) -> "123000"<br>
+	 * toPrecision(123450.0, 2) -> "1.2e5"<br>
 	 * </code>
-	 * <p/>
+	 * <p>
 	 *
-	 * @throws IllegalArgumentException when <code>precision < MIN_PRECISION_DIGITS</code> or
+	 * @throws IllegalArgumentException when <code>precision &lt; MIN_PRECISION_DIGITS</code> or
 	 *                                  <code>precision > MAX_PRECISION_DIGITS</code>
 	 */
 	public static void toPrecision(double value, int precision, FormatOptions formatOptions, Buffer resultBuilder) {
@@ -681,52 +682,52 @@ public final class DoubleToStringConverter {
 	/**
 	 * Converts the given double <code>v</code> to digit characters. <code>v</code> must
 	 * not be <code>NaN</code>, <code>+Infinity</code>, or <code>-Infinity</code>.
-	 * <p/>
+	 * <p>
 	 * The result should be interpreted as <code>buffer * 10^(outPoint-outLength)</code>.
-	 * <p/>
+	 * <p>
 	 * The digits are written to the  <code>buffer</code> in the platform's charset, which is
 	 * often UTF-8 (with ASCII-range digits) but may be another charset, such
 	 * as EBCDIC.
-	 * <p/>
-	 * The output depends on the given mode:<br/>
+	 * <p>
+	 * The output depends on the given mode:<br>
 	 * <ul>
 	 *  <li>
 	 *     {@link DtoaMode#FIXED FIXED}: produces digits necessary to print a given number with
 	 *    'requestedDigits' digits after the decimal outPoint. The produced digits
 	 *    might be too short in which case the caller has to fill the remainder
 	 *    with '0's.
-	 * <p/>
+	 * <p>
 	 *    <b>Example:</b> toFixed(0.001, 5) is allowed to return  <code>buffer="1", outPoint=-2</code>.
-	 * <p/>
+	 * <p>
 	 *    Halfway cases are rounded towards +/-Infinity (away from 0). The call
 	 *    toFixed(0.15, 2) thus returns  buffer="2", outPoint=0.
-	 * <p/>
+	 * <p>
 	 *    The returned buffer may contain digits that would be truncated from the
 	 *    shortest representation of the input.
-	 * <p/>
+	 * <p>
 	 *  </li>
 	 *  <li>
 	 *    {@link DtoaMode#PRECISION PRECISION}: produces 'requestedDigits' where the first digit is not '0'.
 	 *    Even though the outLength of produced digits usually equals
 	 *    'requestedDigits', the function is allowed to return fewer digits, in
 	 *    which case the caller has to fill the missing digits with '0's.
-	 * <p/>
+	 * <p>
 	 *    Halfway cases are again rounded away from 0.
 	 *  </li>
 	 * </ul>
-	 * <p/>
+	 * <p>
 	 * <code>doubleToAscii</code> expects the given buffer to be big enough to hold all
 	 *   digits. The requestedDigits parameter and the padding-zeroes limit the size of the
 	 *   output. Don't forget the decimal point and the exponent character when
 	 *   computing the maximal output size.
 	 *
 	 * @param v               the value to be converted to digits
-	 *                        <p/>
+	 *                        <p>
 	 * @param mode            the {@link DtoaMode DtoaMode} used for the conversion
-	 *                        <p/>
+	 *                        <p>
 	 * @param requestedDigits for <b>FIXED</b> the number of digits after the decimal point,
 	 *                        for <b>PRECISION</b> the number of digits where the first digit is not '0',
-	 *                        <p/>
+	 *                        <p>
 	 * @param buffer          the {@link DecimalRepBuf} initialized with enough space for the conversion(explained above). On
 	 *                        successful completion this buffer contains the digits,
 	 *                        the {@link DecimalRepBuf#getPointPosition() pointPosition},
@@ -781,7 +782,7 @@ public final class DoubleToStringConverter {
 	 * <p>
 	 * {@link #infinitySymbol} and {@link #nanSymbol} provide the string representation for these special values.
 	 * If the string is {@code null} and the special value is encountered then the conversion functions return false.
-	 * <p/>
+	 * <p>
 	 * The {@link #exponentCharacter} is used in exponential representations. It is usually 'e' or 'E'.
 	 *
 	 * @param infinitySymbol    string representation of 'infinity' special value

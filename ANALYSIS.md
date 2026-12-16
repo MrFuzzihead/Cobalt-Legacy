@@ -423,7 +423,7 @@ Findings below are grouped by severity; all top items were checked against the c
 
 1. **Immediately:** add `.gitattributes`; make CI upload jars/reports and add tag release; add `jitpack.yml`/tag/version derivation; fix Windows tests; add JaCoCo and a measured baseline floor; clean root scratch/staged `.pi` files.
 2. **Safety/correctness sprint:** fix `BytecodeLoader` validation, `table.create`/`table.unpack`/`utf8.codepoint` limits, `gsub` yield state, `LuaThread` error cleanup, `DebugState.shrinkStackIfError`, `string.format` non-finite handling, negative zero, `bit32.arshift`, `string.pack`, hex exponent overflow, and resumed comparison/concat paths; add regression tests for each.
-3. **Build hygiene:** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
+3. **Build hygiene (completed in section 12):** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
 4. **Testing and refactor pass:** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
 5. **Later:** performance work (stack pooling, FORLOOP, LuaDouble formatting, metatable cache), persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
 
@@ -474,3 +474,30 @@ Items 16–22 from section 5 remain deferred per the requested scope: `table.ins
 2. **Fixes/tests:** `table.insert`/`remove` bounds + one-nil return for `remove` at `#t+1`; interrupt empty-stack guard; `debug.setmetatable` return + updated `debuglib`/`metatags` snapshots + `debug_spec` test; lexer whitespace + `\z`/control-byte parser tests; shared `MAX_RESULTS` limit + `string.byte`/`utf8.codepoint`/`table.unpack` limit tests; constfolding comment; userdata equality documentation.
 3. **Base verification:** the new unit/spec/compare tests were run against commit `c005904`; 20 fail there as expected (including `LuaStateInterruptTest`, bounds tests, whitespace tests, result limits, and the updated snapshots). Item 21 and 22 have no behavior regression test because they were correctly dropped/documented.
 4. **Final verification:** `./gradlew clean build --no-daemon` passes all tests (including `LuaStateInterruptTest`, updated compare snapshots, Checker Framework, and JaCoCo floor).
+
+
+---
+
+## 12. Implementation notes: build hygiene
+
+**Branch:** `fix/runtime-hardening` (stacked on section 11). Scope was section 2.4 build recommendations and sequence step 3; no runtime behavior or feature work was added.
+
+### Changes
+
+- **Checker output isolation:** checker tasks now emit to distinct `build/classes/java/checker/doubles` and `build/classes/java/checker/nonNull` directories, and task naming no longer uses Gradle's internal `uppercaseFirstChar` helper.
+- **Instrumentation lifecycle and verification:** registered an explicit `cleanInstrumentJava` `Delete` task for `build/classes/java/main`; added a `verifyInstrumentedClasses` verification task (wired into `check`) that asserts source classes are all present, `module-info.class` exists, generated classes exist, source classes retain the toolchain's class-file major version, and generated classes stay within valid Java class-file versions (currently 164 source + 23 generated = 187 classes at Java 61).
+- **Build-tools cleanup:** corrected jar `Main-Class` and `application` main class to `cc.tweaked.cobalt.build.MainKt`; removed the unused `kotlinx-coroutines-core` dependency from the `kotlin` bundle and removed the unused `kotlin-platform` alias; added `simplelogger.properties` defaulting to `warn`, removing per-class instrumentation INFO noise.
+- **Gradle configuration and reproducibility:** added `gradle.properties` with configuration cache, parallel execution, and build cache enabled; enabled dependency locking for root and `build-tools` (`gradle.lockfile`, `build-tools/gradle.lockfile`, `settings-gradle.lockfile`); enabled reproducible file order/timestamps for archives.
+- **Publishing and packaging:** added `withJavadocJar()`, fixed 31 Javadoc doclint errors (malformed HTML in `DoubleToStringConverter` and stale LuaJ links in six files; 100 missing-comment warnings remain for the documentation pass), embedded `LICENSE` and `LICENSE.doubles` under `META-INF/` in jars, added manifest metadata, updated POM URLs/issues/SCM/licenses to the fork (MIT + BSD-3-Clause), and gated the upstream SquidDev publishing repository behind `-PpublishSquidDev` so `publishToMavenLocal`/JitPack no longer attempts to use upstream credentials.
+
+### Verification
+
+- `./gradlew clean build --no-daemon`: **682 tests, 0 failures, 49 expected skips**; Checker Framework, JaCoCo floor (95.8% line, 81.5% branch), and `verifyInstrumentedClasses` all pass. Configuration cache stored and reused; parallel execution and build cache verified.
+- `./gradlew javadoc`: succeeds after fixing doclint errors; `cobalt-0.9.9-javadoc.jar`, `-sources.jar`, and main jar all contain `META-INF/LICENSE` and `META-INF/LICENSE.doubles`; main jar manifest has implementation metadata.
+- `./gradlew publishToMavenLocal -x test -x check -Dmaven.repo.local=<temp>` (JitPack command shape): publishes main, sources, and Javadoc artifacts plus fork POM metadata and both licenses.
+- Repeated `./gradlew clean jar` builds produced identical main jar SHA-256 (`01238732a194e1e93db8e368ed5dbffa169970eb807b64b37b38df12fe85b9c6`), confirming reproducible archives.
+- `./gradlew :build-tools:assemble`: distribution contains `kotlin-stdlib` only (no `kotlinx-coroutines-core` jar), and jar/start script use `MainKt`.
+
+### Remaining release follow-through (not part of this batch)
+
+- Bump the fallback/version for the fork release, create the release tag, push the branch/open the PR, verify the JitPack coordinate build log, and switch `Computercraft-Legacy` to the JitPack coordinate (deferred per request not to submit the PR yet).

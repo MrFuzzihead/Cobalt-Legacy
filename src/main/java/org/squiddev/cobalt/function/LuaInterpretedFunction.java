@@ -43,7 +43,7 @@ import static org.squiddev.cobalt.function.LuaInterpreter.execute;
  * <p>
  * There are three main ways {@link LuaInterpretedFunction} instances are created:
  * <ul>
- * <li>Construct an instance using {@link #LuaInterpretedFunction(Prototype, LuaTable)}</li>
+ * <li>Construct an instance using {@link #LuaInterpretedFunction(Prototype)}</li>
  * <li>Construct it indirectly by loading a chunk via {@link LoadState#load(LuaState, InputStream, String, LuaTable)}
  * <li>Execute the lua bytecode {@link Lua#OP_CLOSURE} as part of bytecode processing
  * </ul>
@@ -77,10 +77,10 @@ import static org.squiddev.cobalt.function.LuaInterpreter.execute;
  * Since a {@link LuaInterpretedFunction} is a {@link LuaFunction} which is a {@link LuaValue},
  * all the value operations can be used directly such as:
  * <ul>
- * <li>{@link LuaFunction#call(LuaState)}</li>
- * <li>{@link LuaFunction#call(LuaState, LuaValue)}</li>
- * <li>{@link LuaFunction#invoke(LuaState, Varargs)}</li>
- * <li>{@link LuaFunction#invoke(LuaState, Varargs)}</li>
+ * <li>{@code call(LuaState)}</li>
+ * <li>{@code call(LuaState, LuaValue)}</li>
+ * <li>{@code invoke(LuaState, Varargs)}</li>
+ * <li>{@code invoke(LuaState, Varargs)}</li>
  * <li> ...</li>
  * </ul>
  *

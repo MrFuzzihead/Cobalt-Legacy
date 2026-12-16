@@ -1,0 +1,38 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+net.sf.jopt-simple:jopt-simple:5.0.4=testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath
+org.apache.commons:commons-math3:3.6.1=testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath
+org.apiguardian:apiguardian-api:1.1.2=testCompileClasspath
+org.checkerframework:checker-qual:4.1.0=checkerFramework,compileClasspath,testCompileClasspath
+org.checkerframework:checker-util:4.1.0=checkerFramework
+org.checkerframework:checker:4.1.0=checkerFramework
+org.hamcrest:hamcrest:2.2=testCompileClasspath,testRuntimeClasspath
+org.jacoco:org.jacoco.agent:0.8.16=jacocoAgent,jacocoAnt
+org.jacoco:org.jacoco.ant:0.8.16=jacocoAnt
+org.jacoco:org.jacoco.core:0.8.16=jacocoAnt
+org.jacoco:org.jacoco.report:0.8.16=jacocoAnt
+org.jetbrains.kotlin:kotlin-stdlib:2.3.21=buildTools
+org.jetbrains:annotations:13.0=buildTools
+org.jspecify:jspecify:1.0.0=testCompileClasspath
+org.junit.jupiter:junit-jupiter-api:6.0.3=testCompileClasspath,testRuntimeClasspath
+org.junit.jupiter:junit-jupiter-engine:6.0.3=testRuntimeClasspath
+org.junit.jupiter:junit-jupiter-params:6.0.3=testCompileClasspath,testRuntimeClasspath
+org.junit.platform:junit-platform-commons:6.0.3=testCompileClasspath,testRuntimeClasspath
+org.junit.platform:junit-platform-engine:6.0.3=testRuntimeClasspath
+org.junit.platform:junit-platform-launcher:6.0.3=testRuntimeClasspath
+org.junit:junit-bom:6.0.3=testCompileClasspath,testRuntimeClasspath
+org.openjdk.jmh:jmh-core:1.37=testAnnotationProcessor,testCompileClasspath,testRuntimeClasspath
+org.openjdk.jmh:jmh-generator-annprocess:1.37=testAnnotationProcessor
+org.opentest4j:opentest4j:1.3.0=testCompileClasspath,testRuntimeClasspath
+org.ow2.asm:asm-analysis:9.9=buildTools
+org.ow2.asm:asm-commons:9.11.1=jacocoAnt
+org.ow2.asm:asm-commons:9.9=buildTools
+org.ow2.asm:asm-tree:9.11.1=jacocoAnt
+org.ow2.asm:asm-tree:9.9=buildTools
+org.ow2.asm:asm-util:9.9=buildTools
+org.ow2.asm:asm:9.11.1=jacocoAnt
+org.ow2.asm:asm:9.9=buildTools
+org.slf4j:slf4j-api:2.0.17=buildTools
+org.slf4j:slf4j-simple:2.0.17=buildTools
+empty=annotationProcessor

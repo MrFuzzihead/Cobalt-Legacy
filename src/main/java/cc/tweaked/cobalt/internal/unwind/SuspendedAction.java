@@ -53,7 +53,6 @@ public interface SuspendedAction<T> {
 	 * @param action The function to run.
 	 * @param <T>    The result type of this function (and resulting task).
 	 * @return A {@link SuspendedFunction}, which can be later invoked.
-	 * @see org.squiddev.cobalt.function.SuspendedVarArgFunction
 	 */
 	static <T> SuspendedFunction<T> toFunction(SuspendedAction<T> action) {
 		throw new AssertionError("Calls to this method should not appear in transformed code.");
