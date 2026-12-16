@@ -501,3 +501,19 @@ Items 16–22 from section 5 remain deferred per the requested scope: `table.ins
 ### Remaining release follow-through (not part of this batch)
 
 - Bump the fallback/version for the fork release, create the release tag, push the branch/open the PR, verify the JitPack coordinate build log, and switch `Computercraft-Legacy` to the JitPack coordinate (deferred per request not to submit the PR yet).
+
+
+---
+
+## 13. Implementation notes: Windows test portability
+
+**Branch:** `fix/runtime-hardening` (stacked on section 12). Removed the last two Windows-specific test skips.
+
+### Changes
+
+- **`AssertTests.lua51` / `files.lua`:** removed the Windows assumption and made the Lua 5.1 I/O test portable by closing the output/default-input and opened/line handles before platform-sensitive `os.rename`/`os.remove` calls, draining `io.lines` iterators so their files close, and restoring `io.stdin`. The repeated file-handling loop still exercises 600 opens and `collectgarbage()` calls without relying on Windows GC timing to release OS file locks.
+- **`CompareTest.libs` / `compare/oslib.lua`:** removed the Windows assumption; the fixture now uses actual `os.tmpname()` paths and closes the opened handle before rename/remove instead of relying on the `pcall` wrapper dropping a userdata handle. The golden snapshot is unchanged, and the test no longer creates a repository-root `string` scratch file.
+
+### Verification
+
+- `./gradlew clean build --no-daemon`: **682 tests, 0 failures, 47 expected skips** (only LuaSpec pending tests remain); Windows `files` and `oslib` tests pass.
