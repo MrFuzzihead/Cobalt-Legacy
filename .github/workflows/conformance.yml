@@ -1,0 +1,36 @@
+name: Differential conformance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: Diagnostic Lua differential conformance
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install available system Lua interpreters
+        run: |
+          sudo apt-get update
+          for pkg in lua5.2 lua5.3 lua5.4; do
+            sudo apt-get install -y "$pkg" || echo "::warning::Could not install $pkg; continuing"
+          done
+
+      - name: Run diagnostic differential conformance
+        continue-on-error: true
+        run: |
+          bash scripts/differential-conformance.sh || true
+          cat build/conformance/summary.txt || true
+
+      - name: Upload conformance diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: differential-conformance
+          path: build/conformance/
+          if-no-files-found: warn

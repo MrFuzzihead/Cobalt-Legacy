@@ -127,6 +127,6 @@ public class AssertTests {
 		assertFalse(lua51Fixtures().contains("big"));
 		assertFalse(lua51Fixtures().contains("main"));
 		assertTrue(lua51Fixtures().contains("attrib"));
-		assertEquals(List.of("db", "nextvar", "tpack"), lua53Fixtures());
+		assertEquals(List.of("db", "nextvar", "tpack", "vararg"), lua53Fixtures());
 	}
 }
