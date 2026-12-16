@@ -49,6 +49,8 @@ import static org.squiddev.cobalt.ValueFactory.*;
 public final class StringLib {
 	static final int L_ESC = '%';
 	private static final int MAX_LEN = Integer.MAX_VALUE;
+	/** Maximum number of results returned by batch helpers, matching PUC Lua's LUAI_MAXSTACK limit. */
+	static final int MAX_RESULTS = 1_000_000;
 
 	private StringLib() {
 	}
@@ -195,10 +197,9 @@ public final class StringLib {
 		if (posi == pose) return valueOf(s.charAt(posi - 1)); // Do the common case first.
 
 		if (posi > pose) return NONE; // empty interval; return no values
-		int n = pose - posi + 1;
-		if (posi + n <= pose)  /* overflow? */ {
-			throw new LuaError("string slice too long");
-		}
+		long size = (long) pose - posi + 1;
+		if (size > MAX_RESULTS) throw new LuaError("string slice too long");
+		int n = (int) size;
 		LuaValue[] v = new LuaValue[n];
 		for (int i = 0; i < n; i++) {
 			v[i] = valueOf(s.charAt(posi + i - 1));

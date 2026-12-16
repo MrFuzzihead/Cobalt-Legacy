@@ -33,6 +33,7 @@ import org.squiddev.cobalt.interrupt.InterruptAction;
 import org.squiddev.cobalt.interrupt.InterruptHandler;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -76,7 +77,7 @@ public final class LuaState {
 
 	private final @Nullable BytecodeFormat bytecodeFormat;
 
-	private volatile boolean interrupted;
+	private final AtomicBoolean interrupted = new AtomicBoolean();
 	private final InterruptHandler interruptHandler;
 
 	/**
@@ -169,7 +170,7 @@ public final class LuaState {
 	 */
 	public void interrupt() {
 		if (interruptHandler == null) throw new IllegalStateException("LuaState has no interrupt handler");
-		interrupted = true;
+		interrupted.set(true);
 	}
 
 	/**
@@ -180,7 +181,7 @@ public final class LuaState {
 	 * @see #handleInterruptWithoutYield()
 	 */
 	public boolean isInterrupted() {
-		return interrupted;
+		return interrupted.get();
 	}
 
 	/**
@@ -192,7 +193,7 @@ public final class LuaState {
 	 * @see #interrupt()
 	 */
 	public void handleInterrupt() throws UnwindThrowable, LuaError {
-		interrupted = false;
+		interrupted.getAndSet(false);
 		switch (interruptHandler.interrupted()) {
 			case CONTINUE -> {
 			}
@@ -201,9 +202,11 @@ public final class LuaState {
 					throw new IllegalStateException("Called checkInterrupt from a " + currentThread.getStatus().getDisplayName() + " thread");
 				}
 
-				DebugFrame top = currentThread.getDebugState().getStackUnsafe();
-				top.flags |= DebugFrame.FLAG_INTERRUPTED;
+				// Without an active frame (for example, a host-side compile) there is nowhere to suspend to.
+				DebugFrame top = currentThread.getDebugState().getStack();
+				if (top == null) return;
 
+				top.flags |= DebugFrame.FLAG_INTERRUPTED;
 				throw UnwindThrowable.suspend();
 			}
 		}
@@ -217,12 +220,12 @@ public final class LuaState {
 	 * @see #interrupt()
 	 */
 	public void handleInterruptWithoutYield() throws LuaError {
-		interrupted = false;
+		interrupted.getAndSet(false);
 		switch (interruptHandler.interrupted()) {
 			case CONTINUE -> {
 			}
 			// We can't suspend here, so just set the interrupted flag again so we check later.
-			case SUSPEND -> interrupted = true;
+			case SUSPEND -> interrupted.set(true);
 		}
 	}
 

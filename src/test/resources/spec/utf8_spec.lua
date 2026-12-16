@@ -124,6 +124,10 @@ describe("The utf8 library :lua>=5.3", function()
 			end
 		end)
 
+		it("rejects ranges larger than the result limit", function()
+			expect.error(utf8.codepoint, ("a"):rep(1000001), 1, -1):eq("string slice too long")
+		end)
+
 		it("errors on out of bounds :lua>=5.4", function()
 			expect.error(utf8.codepoint, s, #s + 1):str_match("out of bounds")
 			expect.error(utf8.codepoint, s, -(#s + 1), 1):str_match("out of bounds")

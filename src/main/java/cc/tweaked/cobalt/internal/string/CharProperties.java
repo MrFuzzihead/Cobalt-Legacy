@@ -23,7 +23,8 @@ public final class CharProperties {
 	}
 
 	public static boolean isSpace(int c) {
-		return c <= ' ';
+		// Lua whitespace: space, horizontal tab, newline, vertical tab, form feed, carriage return.
+		return c == ' ' || (c >= '\t' && c <= '\r');
 	}
 
 	public static boolean isHex(int c) {

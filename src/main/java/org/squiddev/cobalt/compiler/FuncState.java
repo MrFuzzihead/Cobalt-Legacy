@@ -805,6 +805,7 @@ final class FuncState {
 			case OP_SUB -> r = v1 - v2;
 			case OP_MUL -> r = v1 * v2;
 			case OP_DIV -> {
+				// PUC Lua 5.2's constfolding deliberately does not fold division by zero.
 				if (v2 == 0) return false;
 				r = v1 / v2;
 			}

@@ -93,9 +93,11 @@ public final class Utf8Lib {
 		if (j > length) throw ErrorFactory.argError(3, "out of bounds");
 		if (i > j) return NONE;
 
-		IntBuffer off = new IntBuffer();
+		long size = (long) j - i + 1;
+		if (size > StringLib.MAX_RESULTS) throw new LuaError("string slice too long");
 		int n = 0;
-		LuaNumber[] codepoints = new LuaNumber[j - i + 1];
+		LuaNumber[] codepoints = new LuaNumber[(int) size];
+		IntBuffer off = new IntBuffer();
 
 		do {
 			long codepoint = decodeUtf8(s, i - 1, off);

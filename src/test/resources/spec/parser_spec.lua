@@ -8,6 +8,21 @@ describe("The Lua lexer/parser", function()
 			expect(fn):eq(nil)
 		end)
 
+		it("treats only Lua whitespace as whitespace", function()
+			expect(assert(load("return \t\n\v\f\r 42"))()):eq(42)
+			for _, byte in ipairs({ 0, 1, 31 }) do
+				local fn, err = load("return " .. string.char(byte))
+				expect(fn):eq(nil)
+				expect(err):str_match("unexpected symbol")
+			end
+		end)
+
+		it("only skips whitespace in \\z escapes", function()
+			local fn = assert(load('return "a\\z' .. string.char(1) .. 'b"'))
+			expect(fn()):eq("a\1b")
+			expect(assert(load("return 'a\\z  \n \t b'"))()):eq("ab")
+		end)
+
 		it("rejects malformed hex floating points", function()
 			expect(tonumber('0x3.3.3')):eq(nil) -- two decimal points
 			expect(tonumber('-0xaaP ')):eq(nil) -- no exponent

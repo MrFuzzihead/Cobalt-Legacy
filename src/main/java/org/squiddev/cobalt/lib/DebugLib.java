@@ -303,7 +303,7 @@ public final class DebugLib {
 				case TTHREAD -> state.threadMetatable = mt;
 				default -> object.setMetatable(state, mt);
 			}
-			return TRUE;
+			return object;
 		} catch (LuaError e) {
 			return varargsOf(FALSE, valueOf(e.toString()));
 		}

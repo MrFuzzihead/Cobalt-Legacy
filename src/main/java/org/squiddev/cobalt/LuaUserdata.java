@@ -63,6 +63,14 @@ public class LuaUserdata extends LuaValue {
 		this.metatable = metatable;
 	}
 
+	/**
+	 * Compare userdata by identity and underlying Java object equality (plus metatable identity).
+	 * <p>
+	 * This deliberately follows the embedding layer's object equality rather than Lua's reference equality: distinct
+	 * wrappers around equal Java objects with the same metatable compare equal without invoking {@code __eq}.
+	 *
+	 * @see OperationHelper#eq(LuaState, LuaValue, LuaValue)
+	 */
 	@Override
 	public boolean equals(Object val) {
 		return this == val || (val instanceof LuaUserdata other && metatable == other.metatable && instance.equals(other.instance));

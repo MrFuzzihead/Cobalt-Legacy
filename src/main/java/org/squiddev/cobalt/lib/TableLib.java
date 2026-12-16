@@ -126,6 +126,16 @@ public final class TableLib {
 		return new LuaTable(seq, rest);
 	}
 
+	private static void checkInsertPosition(int position, int size) throws LuaError {
+		if (position < 1 || position > (long) size + 1) throw ErrorFactory.argError(2, "position out of bounds");
+	}
+
+	private static void checkRemovePosition(int position, int size) throws LuaError {
+		if (position != size && (position < 1 || position > (long) size + 1)) {
+			throw ErrorFactory.argError(2, "position out of bounds");
+		}
+	}
+
 	private static Varargs remove(LuaState state, DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
 		// remove (table [, pos]) -> removed-ele
 		LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
@@ -134,24 +144,26 @@ public final class TableLib {
 			// Optimised case where we can access the table directly.
 			int size = tbl.length();
 			int pos = args.arg(2).optInteger(size);
-			if (pos > size) return NONE; // Lua 5.2 would throw an error here. Not clear what the best option is!
+			checkRemovePosition(pos, size);
+
 			LuaValue v = tbl.rawget(pos);
-			tbl.move(pos + 1, pos, size - pos);
-			tbl.rawset(size, NIL);
+			if (pos < size) tbl.move(pos + 1, pos, size - pos);
+			tbl.rawset(Math.max(pos, size), NIL);
 			return v;
 		}
 
 		return SuspendedAction.run(frame, () -> {
 			int size = OperationHelper.intLength(state, table);
 			int pos = args.arg(2).optInteger(size);
-			if (pos > size) return NONE;
+			checkRemovePosition(pos, size);
 
 			LuaValue v = OperationHelper.getTable(state, table, pos);
-			for (; pos < size; pos++) {
-				LuaValue value = OperationHelper.getTable(state, table, pos + 1);
-				OperationHelper.setTable(state, table, pos, value);
+			int i = pos;
+			for (; i < size; i++) {
+				LuaValue value = OperationHelper.getTable(state, table, i + 1);
+				OperationHelper.setTable(state, table, i, value);
 			}
-			OperationHelper.setTable(state, table, pos, NIL);
+			OperationHelper.setTable(state, table, i, NIL);
 			return v;
 		});
 	}
@@ -208,16 +220,17 @@ public final class TableLib {
 
 				if (table instanceof LuaTable tbl && table.getMetatable(state) == null) {
 					// Optimised case where we can access the table directly.
-					int end = Math.max(tbl.length() + 1, position);
-					tbl.move(position, position + 1, end - position);
+					int size = tbl.length();
+					checkInsertPosition(position, size);
+					tbl.move(position, position + 1, size + 1 - position);
 					tbl.rawset(position, value);
 					return NONE;
 				}
 
 				return SuspendedAction.run(frame, () -> {
-					int end = Math.max(OperationHelper.intLength(state, table) + 1, position);
-
-					for (int i = end; i > position; i--) {
+					int size = OperationHelper.intLength(state, table);
+					checkInsertPosition(position, size);
+					for (int i = size + 1; i > position; i--) {
 						OperationHelper.setTable(state, table, i, OperationHelper.getTable(state, table, i - 1));
 					}
 					OperationHelper.setTable(state, table, position, value);
@@ -388,7 +401,7 @@ public final class TableLib {
 	 */
 	private static int unpackSize(int start, int end) throws LuaError {
 		long size = (long) end - start + 1;
-		if (size < 0 || size >= Integer.MAX_VALUE) throw new LuaError("too many results to unpack");
+		if (size < 0 || size > StringLib.MAX_RESULTS) throw new LuaError("too many results to unpack");
 		return (int) size;
 	}
 

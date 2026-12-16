@@ -174,6 +174,10 @@ describe("The string library", function()
 			expect(string.byte("hi", 9, 10)):eq(nil)
 			expect(string.byte("hi", 2, 1)):eq(nil)
 		end)
+
+		it("rejects ranges larger than the result limit", function()
+			expect.error(string.byte, ("a"):rep(1000001), 1, -1):eq("string slice too long")
+		end)
 	end)
 
 	describe("string.char", function()

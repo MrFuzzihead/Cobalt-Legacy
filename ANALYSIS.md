@@ -451,3 +451,26 @@ Findings below are grouped by severity; all top items were checked against the c
 ### Deferred (lower-severity/other edge items)
 
 Items 16–22 from section 5 remain deferred per the requested scope: `table.insert`/`remove` position validation, `LuaState.handleInterrupt` empty-stack guard, `debug.setmetatable` return value, lexer control-byte whitespace, result-array caps beyond `table.unpack`, constant-folding divide-by-zero cleanup, and `LuaUserdata.equals` policy. No feature/roadmap items from sections 6–8 were started.
+
+---
+
+## 11. Implementation notes: edge-case hardening batch
+
+**Branch:** `fix/runtime-hardening` (stacked on the section 10 commit). Scope was items 16–22 from section 5; no feature work was added.
+
+### Re-verification corrections
+
+- **Item 16 (table positions):** Confirmed and fixed per PUC Lua 5.2–5.4 (`insert` requires `1 <= pos <= #t+1`; `remove` validates only when `pos != #t`, accepting `1 <= pos <= #t+1`, and returns one `nil` at `#t+1`). The legacy LuaJ comparison fixture `compare/tablelib.lua` used invalid positions (`insert(t,10,…)`, `remove(t,10/-1)`) and was changed to assert errors via `pcall`; `compare/tablelib.out` and the PUC spec assertions were updated accordingly. `assert/lua5.1/nextvar.lua` only uses valid positions and is unaffected.
+- **Item 17 (interrupt handling):** The empty-debug-stack crash was confirmed and fixed by using `DebugState.getStack()` and treating `SUSPEND` as a no-op when no Lua frame exists (a host compile has nowhere to suspend to). `AtomicBoolean`/`getAndSet(false)` was adopted for the interrupted flag as cleanup; the original clear-before-handler already preserved interrupts raised during the handler, so only the empty-stack path is a deterministic regression test.
+- **Item 18 (debug.setmetatable):** Confirmed PUC returns its first argument for tables, userdata and all primitive types. `compare/metatags.out` (34 print calls) was also affected in addition to `compare/debuglib.out`; both snapshots were regenerated to the corrected return values and `debug_spec.lua` covers the behavior directly.
+- **Item 19 (lexer whitespace):** Confirmed PUC Lua only treats space and `\t\n\v\f\r` as whitespace. `CharProperties.isSpace` is now limited to those six characters; raw control bytes are rejected outside strings and preserved by `\z` instead of being silently skipped.
+- **Item 20 (result limits):** Confirmed for `string.byte` and `utf8.codepoint`; the `utf8.codes` mention in the initial report was overstated because it returns an iterator and allocates nothing proportional to input. Added a shared `MAX_RESULTS = 1_000_000` matching PUC Lua's `LUAI_MAXSTACK` stack check for `string.byte`, `utf8.codepoint`, and `table.unpack` (with the existing `"too many results to unpack"` message for the latter).
+- **Item 21 (constant-fold divide-by-zero guard):** **Dropped as a bug.** The guard matches PUC Lua 5.2's `constfolding` (`if (op == OP_DIV || op == OP_MOD) && v2 == 0`), and Lua 5.3/5.4 `validop` also rejects folding these operations. Removing it would produce bytecode that diverges from PUC. Documented the intentional guard with a comment instead.
+- **Item 22 (userdata equality):** **Documented, not behavior-changed.** Equality by metatable identity plus underlying Java `Object.equals` is an intentional embedding policy; existing `UnaryBinaryOperatorsTest` explicitly asserts two wrappers around the same Java object compare equal without invoking `__eq`, and `rawequal`/table-key behavior follows from it. Switching to wrapper identity would be an API/behavior change requiring ComputerCraft review, so it is deferred; `LuaUserdata.equals` now documents the policy.
+
+### Milestones and regression coverage
+
+1. **Re-verification:** items 16–22 checked against PUC Lua 5.2/5.3/5.4 sources and existing Java/Lua snapshots; corrections recorded above.
+2. **Fixes/tests:** `table.insert`/`remove` bounds + one-nil return for `remove` at `#t+1`; interrupt empty-stack guard; `debug.setmetatable` return + updated `debuglib`/`metatags` snapshots + `debug_spec` test; lexer whitespace + `\z`/control-byte parser tests; shared `MAX_RESULTS` limit + `string.byte`/`utf8.codepoint`/`table.unpack` limit tests; constfolding comment; userdata equality documentation.
+3. **Base verification:** the new unit/spec/compare tests were run against commit `c005904`; 20 fail there as expected (including `LuaStateInterruptTest`, bounds tests, whitespace tests, result limits, and the updated snapshots). Item 21 and 22 have no behavior regression test because they were correctly dropped/documented.
+4. **Final verification:** `./gradlew clean build --no-daemon` passes all tests (including `LuaStateInterruptTest`, updated compare snapshots, Checker Framework, and JaCoCo floor).
