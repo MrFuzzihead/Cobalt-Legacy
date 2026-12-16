@@ -84,7 +84,7 @@ public class TableOps {
 		denseIntTable = new LuaTable();
 		for (int i = 0; i < tableSize; i++) denseIntTable.rawset(i + 1, ValueFactory.valueOf("v" + i));
 
-		var random = new Random();
+		var random = new Random(0xC0BA17L);
 
 		sparseIntTable = new LuaTable();
 		for (int i = 0; i < tableSize; i++) {

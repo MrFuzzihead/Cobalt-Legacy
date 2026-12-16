@@ -200,7 +200,10 @@ public final class DebugState {
 	}
 
 	/**
-	 * Pop a debug info off the stack
+	 * Pop a debug info off the stack.
+	 * <p>
+	 * This clears the frame and releases its Lua stack to the internal stack pool. Callers must close any open
+	 * upvalues on the frame before popping it; the array contents are cleared to {@code nil} and may be reused.
 	 */
 	public void popInfo() {
 		DebugFrame frame = stack[top--];

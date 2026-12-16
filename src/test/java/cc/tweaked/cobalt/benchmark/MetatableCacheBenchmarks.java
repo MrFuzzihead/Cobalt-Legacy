@@ -57,13 +57,6 @@ public class MetatableCacheBenchmarks {
 	}
 
 	@Benchmark
-	public void cacheHit(Blackhole bh) throws Throwable {
-		for (int i = 0; i < ITERATIONS; i++) {
-			bh.consume(OperationHelper.getTable(state, target, MISSING_KEY));
-		}
-	}
-
-	@Benchmark
 	public void unrelatedWriteInvalidation(Blackhole bh) throws Throwable {
 		for (int i = 0; i < ITERATIONS; i++) {
 			metatable.rawset(CHURN_KEY, ValueFactory.valueOf(i));

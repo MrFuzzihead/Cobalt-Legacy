@@ -47,6 +47,7 @@ public class StringBenchmarks {
 	private byte[] flatBytesB;
 	private LuaString flatA;
 	private LuaString flatB;
+	private LuaString flatCopy;
 	private LuaValue[] ropeParts;
 	private int ropeLength;
 	private LuaString ropeFlatEqual;
@@ -58,6 +59,9 @@ public class StringBenchmarks {
 		flatBytesB = "the-quick-brown-fox-jumps-over-the-lazy-dog-0123456789-abcdeXghij".getBytes(StandardCharsets.UTF_8);
 		flatA = LuaString.valueOf(flatBytesA);
 		flatB = LuaString.valueOf(flatBytesB);
+		flatCopy = LuaString.valueOf(flatBytesA.clone());
+		flatA.hashCode();
+		flatCopy.hashCode();
 
 		String[] pieces = {"alpha-", "beta-", "gamma-", "delta-", "epsilon-", "zeta-", "eta-", "theta-"};
 		ropeParts = new LuaValue[pieces.length];
@@ -110,7 +114,7 @@ public class StringBenchmarks {
 
 	@Benchmark
 	public void equalsFlat(Blackhole bh) {
-		bh.consume(flatA.equals(ropeFlatEqual));
+		bh.consume(flatA.equals(flatCopy));
 	}
 
 	@Benchmark

@@ -100,6 +100,9 @@ Local benchmark numbers are highly sensitive to hardware, JVM warmup, background
 relative comparisons on the same machine rather than absolute figures. Production performance validation belongs in
 ComputerCraft-Legacy rather than in this repository.
 
+See `ANALYSIS.md` section 15 for the retained optimization audit, baseline/post-change measurements, methodology, and
+documented residuals.
+
 ## Using Cobalt-Legacy in another project
 
 ### Via JitPack
