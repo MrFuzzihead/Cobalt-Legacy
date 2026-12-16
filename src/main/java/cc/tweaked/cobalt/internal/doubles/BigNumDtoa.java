@@ -31,10 +31,11 @@
 
 package cc.tweaked.cobalt.internal.doubles;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signedness.qual.Unsigned;
 
 final class BigNumDtoa {
-	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+	private static final ThreadLocal<@Nullable Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
 	private static final class Scratch {
 		final Bignum numerator = new Bignum();
@@ -53,6 +54,10 @@ final class BigNumDtoa {
 
 	private static Scratch borrowScratch() {
 		Scratch scratch = SCRATCH.get();
+		if (scratch == null) {
+			scratch = new Scratch();
+			SCRATCH.set(scratch);
+		}
 		if (scratch.inUse) return new Scratch();
 		scratch.inUse = true;
 		return scratch;

@@ -30,6 +30,7 @@
  */
 package cc.tweaked.cobalt.internal.doubles;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signedness.qual.Unsigned;
 
 import static cc.tweaked.cobalt.internal.doubles.Assert.requireArg;
@@ -55,7 +56,7 @@ final class FastDtoa {
 	 */
 	private static final int MAXIMAL_TARGET_EXPONENT = -32;
 
-	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+	private static final ThreadLocal<@Nullable Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
 	private static final class Scratch {
 		final @Unsigned int[] divisor = new int[1];
@@ -69,6 +70,10 @@ final class FastDtoa {
 
 	private static Scratch borrowScratch() {
 		Scratch scratch = SCRATCH.get();
+		if (scratch == null) {
+			scratch = new Scratch();
+			SCRATCH.set(scratch);
+		}
 		if (scratch.inUse) return new Scratch();
 		scratch.inUse = true;
 		return scratch;

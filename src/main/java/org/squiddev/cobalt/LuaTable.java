@@ -74,7 +74,6 @@ import static org.squiddev.cobalt.ValueFactory.*;
 public final class LuaTable extends LuaValue {
 	private static final Object[] EMPTY_ARRAY = new Object[0];
 	private static final int[] EMPTY_NEXT = new int[0];
-	private static final CachedMetamethod[] CACHED_METAMETHODS = CachedMetamethod.values();
 
 	private Object[] array = EMPTY_ARRAY;
 
@@ -647,11 +646,16 @@ public final class LuaTable extends LuaValue {
 		if (flags != 0) {
 			Object slotKey = keys[slot];
 			if (slotKey instanceof LuaString key) {
-				for (int i = 0; i < CACHED_METAMETHODS.length; i++) {
-					if (key.equals(CACHED_METAMETHODS[i].getKey())) {
-						metatableFlags = flags & ~(1 << i);
-						return;
-					}
+				int length = key.length();
+				if (length >= 4 && length <= 10 && key.byteAt(0) == '_' && key.byteAt(1) == '_') {
+					int flag = switch (length) {
+						case 4 -> key.equals(CachedMetamethod.EQ.getKey()) ? 1 << CachedMetamethod.EQ.ordinal() : 0;
+						case 5 -> key.equals(CachedMetamethod.LEN.getKey()) ? 1 << CachedMetamethod.LEN.ordinal() : 0;
+						case 7 -> key.equals(CachedMetamethod.INDEX.getKey()) ? 1 << CachedMetamethod.INDEX.ordinal() : 0;
+						case 10 -> key.equals(CachedMetamethod.NEWINDEX.getKey()) ? 1 << CachedMetamethod.NEWINDEX.ordinal() : 0;
+						default -> 0;
+					};
+					if (flag != 0) metatableFlags = flags & ~flag;
 				}
 			}
 		}
@@ -822,15 +826,15 @@ public final class LuaTable extends LuaValue {
 	}
 
 	private boolean trySet(int key, LuaValue value, LuaValue keyValue) {
+		if (key > 0 && key <= array.length) {
+			// If value is absent and we've got a __newindex method, don't insert.
+			if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
+			array[key - 1] = weakValues ? weaken(value) : value;
+			return true;
+		}
+
 		LuaValue actualKey = keyValue;
 		while (true) {
-			if (key > 0 && key <= array.length) {
-				// If value is absent and we've got a __newindex method, don't insert.
-				if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
-				array[key - 1] = weakValues ? weaken(value) : value;
-				return true;
-			}
-
 			int node = getNode(key);
 			if (node != -1) {
 				if (value(node) == NIL && hasNewIndex()) return false;
@@ -847,6 +851,11 @@ public final class LuaTable extends LuaValue {
 			}
 
 			// newKey rehashed and did not insert the key. Retry, as it may now belong in the array part.
+			if (key > 0 && key <= array.length) {
+				if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
+				array[key - 1] = weakValues ? weaken(value) : value;
+				return true;
+			}
 		}
 	}
 

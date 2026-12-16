@@ -31,6 +31,7 @@
 
 package cc.tweaked.cobalt.internal.doubles;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signedness.qual.Unsigned;
 import org.squiddev.cobalt.Buffer;
 
@@ -112,7 +113,7 @@ public final class DoubleToStringConverter {
 	 */
 	private static final int MAX_TRAILING_ZEROS = 0;
 
-	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+	private static final ThreadLocal<@Nullable Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
 	private DoubleToStringConverter() {
 	}
@@ -127,7 +128,7 @@ public final class DoubleToStringConverter {
 
 		boolean inUse;
 
-		Symbols symbols;
+		Symbols symbols = FormatOptions.DEFAULT.symbols();
 		boolean explicitPlus;
 		boolean spaceWhenPositive;
 		boolean alternateForm;
@@ -135,8 +136,8 @@ public final class DoubleToStringConverter {
 		boolean zeroPad;
 		boolean leftAdjust;
 
-		Buffer buffer;
-		byte[] bytes;
+		@Nullable Buffer buffer;
+		byte @Nullable [] bytes;
 		int bytesLength;
 
 		void setOptions(FormatOptions options) {
@@ -171,17 +172,23 @@ public final class DoubleToStringConverter {
 		}
 
 		void append(char c) {
+			Buffer buffer = this.buffer;
 			if (buffer != null) {
 				buffer.append(c);
 			} else {
+				byte[] bytes = this.bytes;
+				if (bytes == null) throw new IllegalStateException("Scratch is not active");
 				bytes[bytesLength++] = c < 256 ? (byte) c : 63;
 			}
 		}
 
 		void append(String str) {
+			Buffer buffer = this.buffer;
 			if (buffer != null) {
 				buffer.append(str);
 			} else {
+				byte[] bytes = this.bytes;
+				if (bytes == null) throw new IllegalStateException("Scratch is not active");
 				for (int i = 0; i < str.length(); i++) {
 					char c = str.charAt(i);
 					bytes[bytesLength++] = c < 256 ? (byte) c : 63;
@@ -190,9 +197,12 @@ public final class DoubleToStringConverter {
 		}
 
 		void append(char[] chars, int start, int length) {
+			Buffer buffer = this.buffer;
 			if (buffer != null) {
 				buffer.append(chars, start, length);
 			} else {
+				byte[] bytes = this.bytes;
+				if (bytes == null) throw new IllegalStateException("Scratch is not active");
 				for (int i = start; i < start + length; i++) {
 					char c = chars[i];
 					bytes[bytesLength++] = c < 256 ? (byte) c : 63;
@@ -209,6 +219,10 @@ public final class DoubleToStringConverter {
 
 	private static Scratch borrowScratch() {
 		Scratch scratch = SCRATCH.get();
+		if (scratch == null) {
+			scratch = new Scratch();
+			SCRATCH.set(scratch);
+		}
 		if (scratch.inUse) return new Scratch();
 		scratch.inUse = true;
 		return scratch;
