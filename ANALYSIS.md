@@ -426,3 +426,28 @@ Findings below are grouped by severity; all top items were checked against the c
 3. **Build hygiene:** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
 4. **Testing and refactor pass:** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
 5. **Later:** performance work (stack pooling, FORLOOP, LuaDouble formatting, metatable cache), persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
+
+---
+
+## 10. Implementation notes: runtime hardening batch
+
+**Branch:** `fix/runtime-hardening` (cut from `main` after PR #1). Scope was items 1–15 from section 5; no feature work was added.
+
+### Verification corrections to the initial analysis
+
+- **Item 4 (LuaThread error cleanup):** The `DebugState.shrinkStackIfError` truncation bug was confirmed and fixed. The proposed clearing of all debug frames on error was **not** applied: `assert/lua5.1/db.lua` intentionally checks `debug.traceback(co)` on a dead coroutine after an error, which requires the suspended stack frames to remain available for debugging. `LuaThread` still closes upvalues on error death.
+- **Item 5 (StringMatch replacement escapes):** The `add_s` "invalid use of '%'" behavior is Lua 5.3+ semantics, not a Lua 5.2 bug. Existing `assert/string-issues.lua` explicitly asserts the Lua 5.2 behavior, so it was left unchanged. The confirmed high-severity parts — unbounded recursion depth and missing interrupt polling in `matchbalance` — were fixed.
+- **Item 9 (MathLib.random):** The analysis claimed a possible infinite loop. Re-verification showed the overflow produced a biased result (typically always returning `low`) or an assertion failure under `-ea`, not an infinite loop. The fix handles the unsigned range width correctly and preserves existing seeded outputs.
+- **Item 12 (negative zero):** Fixing `LuaDouble.valueOf` alone was insufficient; `FuncState.numberK`, `DoubleToStringConverter.shouldEmitMinus`, and `StringFormat.addQuoted` also normalized or suppressed `-0.0`. All four sites are fixed and covered. `LuaTable` also canonicalizes numeric keys so `-0.0` and `0` remain the same table key.
+
+### Milestones and regression coverage
+
+1. **Build/re-verification:** branch cut from `main`; each item re-checked against source and existing tests. Results for every new regression test were also run against base commit `c2d6c70`; the tests fail there as expected (including the bytecode loader crash on malformed counts).
+2. **Core safety fixes:** `BytecodeLoader` count/string/stack/parameter validation and depth guard; `table.create` preallocation cap and `LuaTable` overflow guard; shared `table.unpack` range validation; `Buffer.append` capacity fix. Tests: `BytecodeLoaderTest`, `TableTest.testInvalidPreallocationsAreRejected`, `table_spec.lua` (`table.create`, `table.unpack` proxy ranges), `BufferTest`.
+3. **Runtime/coroutine fixes:** `gsub` yield offset state and resumed-last-match handling; `LuaInterpreter` resumed comparison upvalue closing and concatenation stack top; `DebugState.shrinkStackIfError` active-frame retention; `StringMatch` recursion depth guard and `matchbalance` interrupt polling. Tests: `coroutine/gsub.lua`, `coroutine/regressions.lua`, `ResumeStateTest`, `DebugStateTest`, and `string_spec.lua` pattern-depth test.
+4. **Semantics/stdlib fixes:** `StringFormat` non-finite/`2^64` handling; negative zero preservation across parsing/formatting; `Bit32Lib.arshift` out-of-range shifts and `extract`/`replace` overflow checks; `StringPacker` exact length bounds and malformed `s`/`z` handling; `NumberParser` saturated hex exponents and long mantissas; `LuaString` thread-local cache, negative-zero-safe slice interning, and `substring` bounds; `MathLib` unsigned random range projection. Tests: `bit32_spec.lua`, `math_spec.lua`, `parser_spec.lua`, `string_spec.lua`, `LuaStringTest`, and a negative-zero table-key spec.
+5. **Final verification:** `./gradlew clean build --no-daemon` passes all tests, Checker Framework, JaCoCo report/floor, and both Windows portability skips remain explicit.
+
+### Deferred (lower-severity/other edge items)
+
+Items 16–22 from section 5 remain deferred per the requested scope: `table.insert`/`remove` position validation, `LuaState.handleInterrupt` empty-stack guard, `debug.setmetatable` return value, lexer control-byte whitespace, result-array caps beyond `table.unpack`, constant-folding divide-by-zero cleanup, and `LuaUserdata.equals` policy. No feature/roadmap items from sections 6–8 were started.

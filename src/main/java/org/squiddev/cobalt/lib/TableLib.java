@@ -54,6 +54,8 @@ public final class TableLib {
 	private static final int TABLE_READ = 1;
 	private static final int TABLE_WRITE = 1 << 1;
 	private static final int TABLE_LEN = 1 << 2;
+	// Bound preallocation requests from Lua to avoid OOM/overflow bombs.
+	private static final int MAX_PREALLOC = 1 << 20;
 
 	private TableLib() {
 	}
@@ -119,8 +121,8 @@ public final class TableLib {
 		// create(seq[, rest]) -> table
 		int seq = arg1.checkInteger();
 		int rest = arg2.optInteger(0);
-		if (seq < 0 || seq >= Integer.MAX_VALUE - 1) throw ErrorFactory.argError(1, "out of range");
-		if (rest < 0 || rest >= Integer.MAX_VALUE - 1) throw ErrorFactory.argError(1, "out of range");
+		if (seq < 0 || seq > MAX_PREALLOC) throw ErrorFactory.argError(1, "out of range");
+		if (rest < 0 || rest > MAX_PREALLOC) throw ErrorFactory.argError(2, "out of range");
 		return new LuaTable(seq, rest);
 	}
 
@@ -384,6 +386,12 @@ public final class TableLib {
 	/**
 	 * {@code unpack(table[, start[, stop]])}
 	 */
+	private static int unpackSize(int start, int end) throws LuaError {
+		long size = (long) end - start + 1;
+		if (size < 0 || size >= Integer.MAX_VALUE) throw new LuaError("too many results to unpack");
+		return (int) size;
+	}
+
 	private static Varargs unpack(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable {
 		LuaValue table = args.arg(1);
 		int start = args.arg(2).optInteger(1);
@@ -395,10 +403,8 @@ public final class TableLib {
 			int end = endValue.isNil() ? tbl.length() : endValue.checkInteger();
 			if (start > end) return NONE;
 
-			long size = (long) end - start + 1;
-			if (size < 0 || size >= Integer.MAX_VALUE) throw new LuaError("too many results to unpack");
-
-			LuaValue[] values = new LuaValue[(int) size];
+			int size = unpackSize(start, end);
+			LuaValue[] values = new LuaValue[size];
 			for (int i = 0; i < size; i++) values[i] = tbl.rawget(start + i);
 			return varargsOf(values);
 		}
@@ -408,10 +414,10 @@ public final class TableLib {
 			int end = endValue.isNil() ? OperationHelper.intLength(state, table) : endValue.checkInteger();
 			if (start > end) return NONE;
 
-			LuaValue[] values = new LuaValue[end - start + 1];
-			for (int i = start; i <= end; i++) {
-				LuaValue value = OperationHelper.getTable(state, table, i);
-				values[i - start] = value;
+			int size = unpackSize(start, end);
+			LuaValue[] values = new LuaValue[size];
+			for (int i = 0; i < size; i++) {
+				values[i] = OperationHelper.getTable(state, table, start + i);
 			}
 			return varargsOf(values);
 		});

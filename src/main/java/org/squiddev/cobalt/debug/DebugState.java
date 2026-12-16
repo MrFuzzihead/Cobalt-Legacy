@@ -157,7 +157,7 @@ public final class DebugState {
 	private static DebugFrame[] growStackOrOverflow(DebugFrame[] frames, int top) throws LuaError {
 		if (top >= MAX_SIZE) throw new LuaError("stack overflow");
 		int length = frames.length;
-		return growStack(frames, length == 0 ? DEFAULT_SIZE : Math.min(MAX_SIZE, length + (length / 2)));
+		return growStack(frames, length == 0 ? DEFAULT_SIZE : Math.min(MAX_SIZE, length + Math.max(1, length / 2)));
 	}
 
 	/**
@@ -192,9 +192,9 @@ public final class DebugState {
 
 		int max = Math.min(Math.max(DEFAULT_SIZE, top) * 3, MAX_SIZE);
 		// If thread is currently not handling a stack overflow and its size is larger than maximum "reasonable" size,
-		// shrink it.
+		// shrink it, keeping the active frame at top and enough room for subsequent pushes.
 		if (top < MAX_SIZE && stack.length > max) {
-			this.stack = Arrays.copyOf(stack, Math.min(top * 2, MAX_SIZE));
+			this.stack = Arrays.copyOf(stack, Math.min(Math.max(DEFAULT_SIZE, Math.max(top + 1, top * 2)), MAX_SIZE));
 		}
 	}
 

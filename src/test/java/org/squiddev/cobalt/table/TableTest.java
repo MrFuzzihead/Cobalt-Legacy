@@ -279,6 +279,13 @@ public class TableTest {
 	}
 
 	@Test
+	public void testInvalidPreallocationsAreRejected() {
+		assertThrows(IllegalArgumentException.class, () -> new LuaTable(0, 1073741825));
+		assertThrows(IllegalArgumentException.class, () -> new LuaTable(-1, 0));
+		assertThrows(IllegalArgumentException.class, () -> new LuaTable(0, -1));
+	}
+
+	@Test
 	public void testCachedMetamethod() throws LuaError {
 		var t = new LuaTable();
 		var f = LibFunction.create(s -> Constants.NIL);

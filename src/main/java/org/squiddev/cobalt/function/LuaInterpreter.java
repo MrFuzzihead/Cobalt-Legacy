@@ -693,9 +693,10 @@ final class LuaInterpreter {
 
 				if (res == (GETARG_A(i) != 0)) {
 					// We assume the next instruction is a jump and read the branch from there.
-					di.pc += GETARG_sBx(p.code[di.pc]);
+					di.pc += doJump(di, p.code[di.pc], 1);
+				} else {
+					di.pc++;
 				}
-				di.pc++;
 			}
 
 			case OP_CALL, OP_TAILCALL -> {
@@ -737,7 +738,7 @@ final class LuaInterpreter {
 					di.pc++;
 				}
 				stack[a] = stack[b];
-				di.top = top;
+				di.top = b;
 			}
 
 			default -> throw reportIllegalResume(state, function.p, pc);

@@ -104,6 +104,7 @@ public final class LuaTable extends LuaValue {
 	 */
 	public LuaTable(int arraySize, int hashSize) {
 		super(TTABLE);
+		if (arraySize < 0 || hashSize < 0) throw new IllegalArgumentException("table size must be non-negative");
 		resize(arraySize, hashSize, false);
 	}
 
@@ -309,6 +310,7 @@ public final class LuaTable extends LuaValue {
 	private int findIndex(LuaValue key) {
 		// Return the first entry
 		if (key.isNil()) return 0;
+		key = normalizeKey(key);
 
 		// Its in the array part so just return that
 		int arrayIndex = arraySlot(key);
@@ -456,6 +458,7 @@ public final class LuaTable extends LuaValue {
 			lastFree = 0;
 		} else {
 			int lsize = log2(size);
+			if (lsize >= 31) throw new IllegalArgumentException("table size too large");
 			size = 1 << lsize;
 
 			keys = new Object[size];
@@ -748,7 +751,14 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
+	private static LuaValue normalizeKey(LuaValue key) {
+		// Lua numeric keys compare equal by value, so -0.0 must be the same key as integer 0.
+		if (key instanceof LuaDouble d && d.doubleValue() == 0.0) return LuaInteger.valueOf(0);
+		return key;
+	}
+
 	public LuaValue rawget(LuaValue search) {
+		search = normalizeKey(search);
 		if (search instanceof LuaInteger i) return rawget(i.intValue());
 
 		int node = getNode(search);
@@ -822,6 +832,7 @@ public final class LuaTable extends LuaValue {
 	 * @see OperationHelper#setTable(LuaState, LuaValue, LuaValue, LuaValue)
 	 */
 	boolean trySet(LuaValue key, LuaValue value) throws LuaError {
+		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) return trySet(keyI.intValue(), value, key);
 
 		int node = getNode(key);
@@ -870,6 +881,7 @@ public final class LuaTable extends LuaValue {
 	}
 
 	public void rawsetImpl(LuaValue key, LuaValue value) {
+		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) {
 			rawset(keyI.intValue(), value, key);
 			return;

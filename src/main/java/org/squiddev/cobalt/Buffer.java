@@ -166,7 +166,7 @@ public final class Buffer {
 	 * @return {@code this}, for chaining.
 	 */
 	public Buffer append(LuaString str, int start, int srcLength) {
-		ensure(length);
+		ensure(srcLength);
 		length = str.copyTo(start, bytes, length, srcLength);
 		return this;
 	}

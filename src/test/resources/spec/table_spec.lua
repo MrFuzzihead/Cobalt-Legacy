@@ -823,6 +823,20 @@ describe("Lua tables", function()
 		end)
 	end)
 
+	describe("numeric keys", function()
+		it("treats negative zero as zero", function()
+			local t = {}
+			t[0] = "zero"
+			expect(t[-0.0]):eq("zero")
+			t[-0.0] = "negative"
+			expect(t[0]):eq("negative")
+			expect(t[-0.0]):eq("negative")
+			local seen = 0
+			for _ in pairs(t) do seen = seen + 1 end
+			expect(seen):eq(1)
+		end)
+	end)
+
 	describe("table.pack", function()
 		it("counts nils :lua>=5.2", function()
 			expect(table.pack(1, "foo", nil, nil)):same { n = 4, 1, "foo" }
@@ -906,6 +920,15 @@ describe("Lua tables", function()
 			a, b = table.unpack(t, minI, minI + 1); assert(a == 12.3 and b == 23.5)
 			a, b = table.unpack(t, minI, minI); assert(a == 12.3 and b == nil)
 			a, b = table.unpack(t, minI + 1, minI); assert(a == nil and b == nil)
+		end)
+
+		it("validates ranges on proxy tables", function()
+			local proxy = create_userdata_with_mt({
+				__len = function() return 2^31 - 1 end,
+				__index = function() return 1 end,
+			})
+			expect.error(table.unpack, proxy, -(2^31), 2^31 - 1):eq("too many results to unpack")
+			expect.error(table.unpack, proxy, 0):eq("too many results to unpack")
 		end)
 
 		it("takes slices of tables", function()
@@ -1047,6 +1070,9 @@ describe("Lua tables", function()
 		it("rejects out-of-range lengths", function()
 			expect.error(table.create, -1):str_match("out of range")
 			expect.error(table.create, 0, -1):str_match("out of range")
+			expect.error(table.create, 2^20 + 1):str_match("out of range")
+			expect.error(table.create, 0, 2^20 + 1):str_match("out of range")
+			expect.error(table.create, 0, 1073741825):str_match("out of range")
 		end)
 	end)
 end)

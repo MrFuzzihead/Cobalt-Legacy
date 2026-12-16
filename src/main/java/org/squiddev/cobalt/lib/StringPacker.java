@@ -259,13 +259,14 @@ class StringPacker {
 
 					buffer.ensure(string.length() + 1);
 					string.copyTo(buffer.output, buffer.offset);
+					buffer.output[buffer.offset + string.length()] = 0;
 					buffer.offset += string.length() + 1;
 					break;
 				}
 
 				case STRING: {
 					LuaString string = args.arg(i++).checkLuaString();
-					if (info.size < SIZEOF_SIZE_T && string.length() > (1 << (info.size * 8))) {
+					if (info.size < SIZEOF_SIZE_T && string.length() >= (1 << (info.size * 8))) {
 						throw ErrorFactory.argError(i - 1, "string length does not fit in given size");
 					}
 
@@ -386,17 +387,17 @@ class StringPacker {
 					break;
 				case STRING: {
 					long len = unpackInt(str, pos, info.isLittle, info.size, false);
-					if (info.size + len + pos > str.length()) throw ErrorFactory.argError(2, "data string too short");
+					long remaining = (long) str.length() - pos - info.size;
+					if (len < 0 || len > remaining) throw ErrorFactory.argError(2, "data string too short");
 					out.add(str.substringOfLen(pos + info.size, (int) len));
 					pos += len;
 					break;
 				}
 				case ZSTR: {
+					int end = str.length();
 					int len = 0;
-					for (int i = pos, end = str.length(); i < end; i++, len++) {
-						if (str.charAt(i) == 0) break;
-					}
-
+					while (pos + len < end && str.charAt(pos + len) != 0) len++;
+					if (pos + len >= end) throw ErrorFactory.argError(2, "unfinished string for format 'z'");
 					out.add(str.substringOfLen(pos + info.size, len));
 					pos += len + 1;
 					break;

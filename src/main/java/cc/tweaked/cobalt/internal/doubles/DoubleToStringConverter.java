@@ -649,7 +649,7 @@ public final class DoubleToStringConverter {
 
 	@SuppressWarnings("operation.mixed.unsignedrhs")
 	private static boolean shouldEmitMinus(double value) {
-		return (Double.doubleToRawLongBits(value) & Doubles.SIGN_MASK) != 0 && value != 0.0;
+		return (Double.doubleToRawLongBits(value) & Doubles.SIGN_MASK) != 0;
 	}
 
 	private static void appendSign(double value, FormatOptions formatOptions, Buffer resultBuilder) {

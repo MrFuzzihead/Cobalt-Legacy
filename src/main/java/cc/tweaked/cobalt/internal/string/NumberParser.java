@@ -101,9 +101,9 @@ public final class NumberParser {
 
 	private static double scanHexDouble(byte[] bytes, int index, int end, boolean isNeg) {
 		double result = 0; // The mantissa
-		int exponent = 0;
+		long exponent = 0;
 
-		int sigDigits = 0, nonSigDigits = 0; // Number of significant digits and non-significant digits (leading 0s).
+		int sigDigits = 0, nonSigDigits = 0, skippedDigits = 0; // Significant, leading-zero, and trailing digits.
 		boolean hasDot = false;
 		for (; index < end; index++) {
 			var s = bytes[index];
@@ -115,10 +115,10 @@ public final class NumberParser {
 					// Skip leading 0s
 					nonSigDigits++;
 				} else if (++sigDigits <= 30) {
-					// Only allow up-to 30 significant digits.
+					// Only accumulate the first 30 significant digits; the rest only affect the exponent.
 					result = result * 16 + CharProperties.hexValue(s);
 				} else {
-					return Double.NaN;
+					skippedDigits++;
 				}
 
 				// If we're after the decimal, reduce the exponent.
@@ -133,6 +133,7 @@ public final class NumberParser {
 		if (sigDigits + nonSigDigits == 0) return Double.NaN;
 
 		exponent *= 4; // Compute the "actual" exponent, not just the number of hex digits after the dot.
+		exponent += skippedDigits * 4L;
 
 		// Parse the exponent part.
 		if (index < end) {
@@ -141,7 +142,7 @@ public final class NumberParser {
 
 			index++;
 
-			int givenExponent = 0;
+			long givenExponent = 0;
 			boolean expNegative = false;
 
 			// Parse the exponent sign.
@@ -157,18 +158,23 @@ public final class NumberParser {
 
 			if (index >= end) return Double.NaN; // Exponent is empty!
 
-			// Parse the actual exponent.
+			// Parse the actual exponent, saturating at Integer.MAX_VALUE to avoid wrapping.
 			for (; index < end; index++) {
 				var expChar = bytes[index];
 				if (!CharProperties.isDigit(expChar)) return Double.NaN;
-				givenExponent = givenExponent * 10 + (expChar - '0');
+				if (givenExponent < Integer.MAX_VALUE) {
+					givenExponent = givenExponent * 10 + (expChar - '0');
+					if (givenExponent > Integer.MAX_VALUE) givenExponent = Integer.MAX_VALUE;
+				}
 			}
 
 			if (expNegative) givenExponent = -givenExponent;
 			exponent += givenExponent;
 		}
 
+		if (exponent > Integer.MAX_VALUE) exponent = Integer.MAX_VALUE;
+		if (exponent < Integer.MIN_VALUE) exponent = Integer.MIN_VALUE;
 		if (isNeg) result = -result;
-		return Math.scalb(result, exponent);
+		return Math.scalb(result, (int) exponent);
 	}
 }

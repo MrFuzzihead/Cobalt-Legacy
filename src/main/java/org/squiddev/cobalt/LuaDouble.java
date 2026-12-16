@@ -88,6 +88,9 @@ public final class LuaDouble extends LuaNumber {
 	private final double v;
 
 	public static LuaNumber valueOf(double d) {
+		// Preserve negative zero; it is a distinct IEEE value and is lost by the integer fast path.
+		if (d == 0.0 && Double.doubleToRawLongBits(d) != 0) return new LuaDouble(d);
+
 		int id = (int) d;
 		return d == id ? LuaInteger.valueOf(id) : new LuaDouble(d);
 	}

@@ -28,6 +28,9 @@ import cc.tweaked.cobalt.internal.unwind.AutoUnwind;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.function.LocalVariable;
 
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
+
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.compiler.LuaBytecodeFormat.*;
 
@@ -56,7 +59,6 @@ final class BytecodeLoader {
 	// values read from the header
 	private boolean luacLittleEndian;
 	private int luacSizeofSizeT;
-	private int luacNumberFormat;
 
 	/**
 	 * input stream from which we are loading
@@ -126,16 +128,15 @@ final class BytecodeLoader {
 	private int[] loadIntArray() throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
 		if (n == 0) return NOINTS;
+		if (n < 0) throw new CompileException("invalid array size");
 
-		// read all data at once
-		int m = n << 2;
-		if (buf.length < m) buf = new byte[m];
-		readFully(buf, 0, m);
-		int[] array = new int[n];
-		for (int i = 0, j = 0; i < n; ++i, j += 4) {
-			array[i] = luacLittleEndian ?
-				(buf[j + 3] << 24) | ((0xff & buf[j + 2]) << 16) | ((0xff & buf[j + 1]) << 8) | (0xff & buf[j + 0]) :
-				(buf[j + 0] << 24) | ((0xff & buf[j + 1]) << 16) | ((0xff & buf[j + 2]) << 8) | (0xff & buf[j + 3]);
+		int[] array = new int[Math.min(n, 64)];
+		for (int i = 0; i < n; i++) {
+			if (i == array.length) {
+				int newSize = array.length <= n - array.length ? array.length * 2 : n;
+				array = Arrays.copyOf(array, newSize);
+			}
+			array[i] = loadInt();
 		}
 
 		return array;
@@ -164,11 +165,14 @@ final class BytecodeLoader {
 	 * @return the {@link LuaString} value laoded.
 	 */
 	private LuaString loadString() throws CompileException, LuaError, UnwindThrowable {
-		int size = luacSizeofSizeT == 8 ? (int) loadInt64() : loadInt();
+		long size = luacSizeofSizeT == 8 ? loadInt64() : loadInt();
 		if (size == 0) return null;
+		if (size < 0 || size > Integer.MAX_VALUE) throw new CompileException("invalid string size");
 
-		byte[] bytes = new byte[size];
-		readFully(bytes, 0, size);
+		ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(size, 8192));
+		for (long i = 0; i < size; i++) out.write(readByte() & 0xFF);
+		byte[] bytes = out.toByteArray();
+		if (bytes[bytes.length - 1] != 0) throw new CompileException("unterminated string");
 		return LuaString.valueOf(bytes, 0, bytes.length - 1);
 	}
 
@@ -199,32 +203,57 @@ final class BytecodeLoader {
 	 */
 	private LuaValue[] loadConstants() throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
-		LuaValue[] values = n > 0 ? new LuaValue[n] : NOVALUES;
+		if (n < 0) throw new CompileException("invalid constant count");
+		if (n == 0) return NOVALUES;
+
+		LuaValue[] values = new LuaValue[Math.min(n, 64)];
 		for (int i = 0; i < n; i++) {
+			if (i == values.length) {
+				int newSize = values.length <= n - values.length ? values.length * 2 : n;
+				values = Arrays.copyOf(values, newSize);
+			}
 			values[i] = switch (readByte()) {
 				case TNIL -> Constants.NIL;
 				case TBOOLEAN -> readByte() != 0 ? Constants.TRUE : Constants.FALSE;
 				case TNUMBER -> loadNumber();
-				case TSTRING -> loadString();
-				default -> throw new IllegalStateException("bad constant");
+				case TSTRING -> {
+					LuaString value = loadString();
+					if (value == null) throw new CompileException("bad constant");
+					yield value;
+				}
+				default -> throw new CompileException("bad constant");
 			};
 		}
 		return values;
 	}
 
-	private Prototype[] loadChildren() throws CompileException, LuaError, UnwindThrowable {
+	private Prototype[] loadChildren(int depth) throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
-		Prototype[] protos = n > 0 ? new Prototype[n] : NOPROTOS;
+		if (n < 0) throw new CompileException("invalid function count");
+		if (n == 0) return NOPROTOS;
+
+		Prototype[] protos = new Prototype[Math.min(n, 64)];
 		for (int i = 0; i < n; i++) {
-			protos[i] = loadFunction();
+			if (i == protos.length) {
+				int newSize = protos.length <= n - protos.length ? protos.length * 2 : n;
+				protos = Arrays.copyOf(protos, newSize);
+			}
+			protos[i] = loadFunction(depth + 1);
 		}
 		return protos;
 	}
 
 	private LocalVariable[] loadLocals() throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
-		LocalVariable[] locals = n > 0 ? new LocalVariable[n] : NOLOCVARS;
+		if (n < 0) throw new CompileException("invalid local count");
+		if (n == 0) return NOLOCVARS;
+
+		LocalVariable[] locals = new LocalVariable[Math.min(n, 64)];
 		for (int i = 0; i < n; i++) {
+			if (i == locals.length) {
+				int newSize = locals.length <= n - locals.length ? locals.length * 2 : n;
+				locals = Arrays.copyOf(locals, newSize);
+			}
 			LuaString varName = loadString();
 			int startpc = loadInt();
 			int endpc = loadInt();
@@ -235,6 +264,7 @@ final class BytecodeLoader {
 
 	private void loadUpvaluesNames(Prototype.UpvalueInfo[] upvalues) throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
+		if (n < 0 || n > upvalues.length) throw new CompileException("invalid upvalue name count");
 		for (int i = 0; i < n; i++) {
 			var upvalue = upvalues[i];
 			var name = loadString();
@@ -244,8 +274,15 @@ final class BytecodeLoader {
 
 	private Prototype.UpvalueInfo[] loadUpvalues() throws CompileException, LuaError, UnwindThrowable {
 		int n = loadInt();
-		var upvalues = n > 0 ? new Prototype.UpvalueInfo[n] : NOUPVALUES;
+		if (n < 0) throw new CompileException("invalid upvalue count");
+		if (n == 0) return NOUPVALUES;
+
+		var upvalues = new Prototype.UpvalueInfo[Math.min(n, 64)];
 		for (int i = 0; i < n; i++) {
+			if (i == upvalues.length) {
+				int newSize = upvalues.length <= n - upvalues.length ? upvalues.length * 2 : n;
+				upvalues = Arrays.copyOf(upvalues, newSize);
+			}
 			var inStack = readByte() != 0;
 			var slot = readByte();
 			upvalues[i] = new Prototype.UpvalueInfo(null, inStack, slot);
@@ -260,15 +297,23 @@ final class BytecodeLoader {
 	 * @throws CompileException, LuaError, UnwindThrowable On stream read errors
 	 */
 	public Prototype loadFunction() throws CompileException, LuaError, UnwindThrowable {
+		return loadFunction(0);
+	}
+
+	private Prototype loadFunction(int depth) throws CompileException, LuaError, UnwindThrowable {
+		if (depth >= 200) throw new CompileException("chunk has too many nested functions");
+
 		int lineDefined = loadInt();
 		int lastLineDefined = loadInt();
 		int numParams = readUnsignedByte();
 		boolean isVarArg = readByte() != 0;
 		int maxStackSize = readUnsignedByte();
+		if (maxStackSize > LuaC.MAXSTACK) throw new CompileException("stack size too large");
+		if (numParams > maxStackSize) throw new CompileException("bad parameter count");
 
 		int[] code = loadIntArray();
 		LuaValue[] constants = loadConstants();
-		Prototype[] children = loadChildren();
+		Prototype[] children = loadChildren(depth);
 		Prototype.UpvalueInfo[] upvalues = loadUpvalues();
 
 		// See LoadDebug
@@ -289,7 +334,7 @@ final class BytecodeLoader {
 	public void checkSignature() throws CompileException, LuaError, UnwindThrowable {
 		// Check rest of signature
 		if (is.read() != LUA_SIGNATURE[1] || is.read() != LUA_SIGNATURE[2] || is.read() != LUA_SIGNATURE[3]) {
-			throw new IllegalArgumentException("bad signature");
+			throw new CompileException("bad signature");
 		}
 	}
 
@@ -313,7 +358,7 @@ final class BytecodeLoader {
 		int luacSizeofLuaNumber = readByte();
 		int luacNumberFormat = readByte();
 
-		if (luacSizeofInt != 4 || luacSizeofInstruction != 4 || luacSizeofLuaNumber != 8 || luacNumberFormat != 0) {
+		if (luacSizeofInt != 4 || (luacSizeofSizeT != 4 && luacSizeofSizeT != 8) || luacSizeofInstruction != 4 || luacSizeofLuaNumber != 8 || luacNumberFormat != 0) {
 			throw new CompileException("incompatible");
 		}
 

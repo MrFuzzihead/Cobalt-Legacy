@@ -25,6 +25,13 @@ describe("The Lua lexer/parser", function()
 			expect(e"0x1.0p-1022"):ne(0)
 		end)
 
+		it("handles huge hexadecimal exponents and long mantissas", function()
+			expect(tonumber("0x1p99999999999")):eq(math.huge)
+			expect(tonumber("0x1p-99999999999")):eq(0)
+			expect(tonumber("0x1" .. ("0"):rep(30))):eq(2^120)
+			expect(tonumber("0x" .. ("f"):rep(31))):ne(nil)
+		end)
+
 		describe("large numbers", function()
 			it("outside of long range", function()
 				expect(tonumber("9999999999999999999")):eq(1e19)

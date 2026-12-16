@@ -51,7 +51,7 @@ public class CoroutineTest {
 
 	public static String[] getTests() {
 		return new String[]{
-			"basic", "debug", "gsub", "load", "ops", "pcall", "table", "tail", "xpcall",
+			"basic", "debug", "gsub", "load", "ops", "pcall", "regressions", "table", "tail", "xpcall",
 		};
 	}
 

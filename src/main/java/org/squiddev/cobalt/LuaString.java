@@ -76,7 +76,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @see #bytes()
 	 * @see #flatten()
 	 */
-	private Object contents;
+	private volatile Object contents;
 
 	/**
 	 * The offset into the byte array, 0 means start at the first byte
@@ -89,6 +89,8 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	private final int length;
 
 	private int hashCode;
+
+	private static final ThreadLocal<Cache> CACHE = ThreadLocal.withInitial(Cache::new);
 
 	private static class Cache {
 		/**
@@ -110,7 +112,6 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 			return s;
 		}
 
-		public static final Cache instance = new Cache();
 	}
 
 	/**
@@ -137,18 +138,24 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @return {@link LuaString} wrapping the byte buffer
 	 */
 	public static LuaString valueOf(byte[] bytes, int off, int len) {
-		if (bytes.length < RECENT_STRINGS_MAX_LENGTH) {
-			// Short string.  Reuse the backing and check the cache of recent strings before returning.
-			return Cache.instance.get(new LuaString(bytes, off, len));
+		if (len < RECENT_STRINGS_MAX_LENGTH) {
+			if (bytes.length < RECENT_STRINGS_MAX_LENGTH) {
+				// Short string.  Reuse the backing and check the cache of recent strings before returning.
+				return CACHE.get().get(new LuaString(bytes, off, len));
+			}
+
+			// Copy short results into a compact array so caching them does not retain a large backing array.
+			final byte[] b = new byte[len];
+			System.arraycopy(bytes, off, b, 0, len);
+			return CACHE.get().get(new LuaString(b, 0, len));
 		} else if (len >= bytes.length / 2) {
 			// Reuse backing only when more than half the bytes are part of the result.
 			return new LuaString(bytes, off, len);
 		} else {
-			// Short result relative to the source.  Copy only the bytes that are actually to be used.
+			// Long result relative to a much larger source.  Copy only the bytes that are actually to be used.
 			final byte[] b = new byte[len];
 			System.arraycopy(bytes, off, b, 0, len);
-			LuaString string = new LuaString(b, 0, len);
-			return len < RECENT_STRINGS_MAX_LENGTH ? Cache.instance.get(string) : string;
+			return new LuaString(b, 0, len);
 		}
 	}
 
@@ -354,7 +361,8 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	}
 
 	public LuaString substring(int beginIndex) {
-		return valueOf(bytes(), offset + beginIndex, length - 1);
+		if (beginIndex < 0 || beginIndex > length) throw new IndexOutOfBoundsException();
+		return valueOf(bytes(), offset + beginIndex, length - beginIndex);
 	}
 
 	public byte byteAt(int index) {

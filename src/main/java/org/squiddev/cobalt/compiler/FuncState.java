@@ -445,8 +445,10 @@ final class FuncState {
 	int numberK(LuaNumber r) {
 		if (r instanceof LuaDouble) {
 			double d = r.toDouble();
-			int i = (int) d;
-			if (d == (double) i) r = LuaInteger.valueOf(i);
+			if (d != 0.0 || Double.doubleToRawLongBits(d) == 0) {
+				int i = (int) d;
+				if (d == (double) i) r = LuaInteger.valueOf(i);
+			}
 		}
 
 		return addConstant(r);
