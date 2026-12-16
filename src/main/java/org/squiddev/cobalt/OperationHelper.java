@@ -168,33 +168,51 @@ public final class OperationHelper {
 		throw createArithmeticError(state, left, right);
 	}
 
-	private static LuaError createArithmeticError(LuaState state, LuaValue left, LuaValue right) {
+	/**
+	 * Operands decoded from the instruction at the current debug frame's program counter.
+	 *
+	 * @param b The first operand register, or {@code -1} if it could not be decoded.
+	 * @param c The second operand register, or {@code -1} if it could not be decoded.
+	 */
+	private record InstructionOperands(int b, int c) {
+		private static final InstructionOperands NONE = new InstructionOperands(-1, -1);
+	}
+
+	private static InstructionOperands getInstructionOperands(LuaState state, boolean binary) {
 		// Read the current instruction and try to determine the registers involved. This allows us to avoid passing the
 		// registers from the interpreter to here.
 		// PUC Lua just does this by searching the stack for the given value, but that's not possible for us :(
-		int b = -1, c = -1;
 		DebugFrame frame = DebugState.get(state).getStack();
-		if (frame != null && frame.closure != null) {
-			var prototype = frame.closure.getPrototype();
-			if (frame.pc >= 0 && frame.pc <= prototype.code.length) {
-				int i = prototype.code[frame.pc];
-				assert (
-					getOpMode(GET_OPCODE(i)) == iABC && getBMode(GET_OPCODE(i)) == OpArgK && getCMode(GET_OPCODE(i)) == OpArgK
-				) : getOpName(GET_OPCODE(i)) + " is not an iABC/RK/RX instruction";
+		if (frame == null || frame.closure == null) return InstructionOperands.NONE;
 
-				b = GETARG_B(i);
-				c = GETARG_C(i);
-			}
+		Prototype prototype = frame.closure.getPrototype();
+		int pc = frame.pc;
+		if (pc < 0 || pc >= prototype.code.length) return InstructionOperands.NONE;
+
+		int i = prototype.code[pc];
+		int opcode = GET_OPCODE(i);
+		if (getOpMode(opcode) != iABC) return InstructionOperands.NONE;
+
+		if (binary) {
+			if (getBMode(opcode) != OpArgK || getCMode(opcode) != OpArgK) return InstructionOperands.NONE;
+			return new InstructionOperands(GETARG_B(i), GETARG_C(i));
+		} else {
+			if (getBMode(opcode) != OpArgR) return InstructionOperands.NONE;
+			return new InstructionOperands(GETARG_B(i), -1);
 		}
+	}
+
+	private static LuaError createArithmeticError(LuaState state, LuaValue left, LuaValue right) {
+		InstructionOperands operands = getInstructionOperands(state, true);
 
 		LuaValue value;
 		int stack;
 		if (!left.isNumber()) {
 			value = left;
-			stack = b;
+			stack = operands.b;
 		} else {
 			value = right;
-			stack = c;
+			stack = operands.c;
 		}
 
 		return ErrorFactory.operandError(state, value, "perform arithmetic on", stack);
@@ -362,24 +380,8 @@ public final class OperationHelper {
 	}
 
 	private static LuaError createUnaryOpError(LuaState state, LuaValue value, String message) {
-		// Read the current instruction and try to determine the register involved. This allows us to avoid passing the
-		// registers from the interpreter to here.
-		// PUC Lua just does this by searching the stack for the given value, but that's not possible for us :(
-		int b = -1;
-		DebugFrame frame = DebugState.get(state).getStack();
-		if (frame != null && frame.closure != null) {
-			var prototype = frame.closure.getPrototype();
-			if (frame.pc >= 0 && frame.pc <= prototype.code.length) {
-				int i = prototype.code[frame.pc];
-				assert (
-					getOpMode(GET_OPCODE(i)) == iABC && getBMode(GET_OPCODE(i)) == OpArgR
-				) : getOpName(GET_OPCODE(i)) + " is not an iABC/RK instruction";
-
-				b = GETARG_B(i);
-			}
-		}
-
-		return ErrorFactory.operandError(state, value, message, b);
+		InstructionOperands operands = getInstructionOperands(state, false);
+		return ErrorFactory.operandError(state, value, message, operands.b);
 	}
 	//endregion
 
@@ -400,7 +402,7 @@ public final class OperationHelper {
 	}
 
 	public static LuaValue getTable(LuaState state, LuaValue t, int key) throws LuaError, UnwindThrowable {
-		// Optimised case for an integer key.
+		// Optimized case for an integer key.
 		if (t instanceof LuaTable table) {
 			LuaValue value = table.rawget(key);
 			if (!value.isNil()) return value;
@@ -447,7 +449,7 @@ public final class OperationHelper {
 	}
 
 	public static void setTable(LuaState state, LuaValue t, int key, LuaValue value) throws LuaError, UnwindThrowable {
-		// Optimised case for an integer key.
+		// Optimized case for an integer key.
 		if (t instanceof LuaTable table && table.trySet(key, value)) return;
 
 		// Fall back to the slow lookup.

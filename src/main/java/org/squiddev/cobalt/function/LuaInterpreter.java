@@ -324,8 +324,7 @@ final class LuaInterpreter {
 
 						di.top = c + 1;
 						concat(state, di, stack, di.top, c - b + 1);
-						stack[a] = stack[b];
-						di.top = b;
+						finishConcat(di, stack, a, b);
 						break;
 					}
 
@@ -336,43 +335,26 @@ final class LuaInterpreter {
 					case OP_EQ: { // A B C: if ((RK(B) == RK(C)) ~= A) then pc++
 						int b = GETARG_B(i);
 						int c = GETARG_C(i);
-						if (OperationHelper.eq(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0)) {
-							// We assume the next instruction is a jump and read the branch from there.
-							pc += doJump(di, code[pc], 1);
-						} else {
-							pc++;
-						}
+						pc = conditionalJump(di, code, pc, OperationHelper.eq(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0));
 						break;
 					}
 
 					case OP_LT: { // A B C: if ((RK(B) <  RK(C)) ~= A) then pc++
 						int b = GETARG_B(i);
 						int c = GETARG_C(i);
-						if (OperationHelper.lt(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0)) {
-							pc += doJump(di, code[pc], 1);
-						} else {
-							pc++;
-						}
+						pc = conditionalJump(di, code, pc, OperationHelper.lt(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0));
 						break;
 					}
 
 					case OP_LE: { // A B C: if ((RK(B) <= RK(C)) ~= A) then pc++
 						int b = GETARG_B(i);
 						int c = GETARG_C(i);
-						if (OperationHelper.le(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0)) {
-							pc += doJump(di, code[pc], 1);
-						} else {
-							pc++;
-						}
+						pc = conditionalJump(di, code, pc, OperationHelper.le(state, getRK(stack, k, b), getRK(stack, k, c)) == (a != 0));
 						break;
 					}
 
 					case OP_TEST: { // A C: if not (R(A) <=> C) then pc++
-						if (stack[a].toBoolean() == ((GETARG_C(i)) != 0)) {
-							pc += doJump(di, code[pc], 1);
-						} else {
-							pc++;
-						}
+						pc = conditionalJump(di, code, pc, stack[a].toBoolean() == ((GETARG_C(i)) != 0));
 						break;
 					}
 
@@ -381,12 +363,9 @@ final class LuaInterpreter {
 						int b = GETARG_B(i);
 						int c = GETARG_C(i);
 						LuaValue val = stack[b];
-						if (val.toBoolean() == (c != 0)) {
-							stack[a] = val;
-							pc += doJump(di, code[pc], 1);
-						} else {
-							pc++;
-						}
+						boolean condition = val.toBoolean() == (c != 0);
+						if (condition) stack[a] = val;
+						pc = conditionalJump(di, code, pc, condition);
 						break;
 					}
 
@@ -588,15 +567,43 @@ final class LuaInterpreter {
 		return GETARG_sBx(i) + e;
 	}
 
+	private static int conditionalJump(DebugFrame frame, int[] code, int pc, boolean condition) {
+		if (!condition) return pc + 1;
+
+		// We assume the next instruction is a jump and read the branch from there.
+		return pc + doJump(frame, code[pc], 1);
+	}
+
+	/**
+	 * Write call results into the stack or frame extras.
+	 *
+	 * @param di                  The frame receiving the results.
+	 * @param stack               The frame's stack.
+	 * @param a                   The first result register.
+	 * @param c                   The result count, or zero for all results.
+	 * @param results             The call results.
+	 * @param clearExtrasOnFixed  Whether fixed-result calls should clear {@link DebugFrame#extras}. Normal execution
+	 *                            leaves extras untouched, while resumed calls clear it.
+	 */
+	private static void writeCallResults(DebugFrame di, LuaValue[] stack, int a, int c, Varargs results, boolean clearExtrasOnFixed) {
+		if (c > 0) {
+			while (--c > 0) stack[a + c - 1] = results.arg(c);
+			if (clearExtrasOnFixed) di.extras = NONE;
+		} else {
+			di.top = a + results.count();
+			di.extras = results;
+		}
+	}
+
 	private static void nativeCall(LuaState state, DebugFrame di, LuaValue[] stack, LuaValue val, int i, int a, int b, int c) throws UnwindThrowable, LuaError {
 		switch (i & (MASK_B | MASK_C)) {
 			case (1 << POS_B) | (0 << POS_C) -> {
-				Varargs v = di.extras = Dispatch.invoke(state, val, NONE, a);
-				di.top = a + v.count();
+				Varargs v = Dispatch.invoke(state, val, NONE, a);
+				writeCallResults(di, stack, a, 0, v, false);
 			}
 			case (2 << POS_B) | (0 << POS_C) -> {
-				Varargs v = di.extras = Dispatch.invoke(state, val, stack[a + 1], a);
-				di.top = a + v.count();
+				Varargs v = Dispatch.invoke(state, val, stack[a + 1], a);
+				writeCallResults(di, stack, a, 0, v, false);
 			}
 			case (1 << POS_B) | (1 << POS_C) -> Dispatch.call(state, val, a);
 			case (2 << POS_B) | (1 << POS_C) -> Dispatch.call(state, val, stack[a + 1], a);
@@ -612,12 +619,7 @@ final class LuaInterpreter {
 					ValueFactory.varargsOfCopy(stack, a + 1, b - 1) : // exact arg count
 					ValueFactory.varargsOfCopy(stack, a + 1, di.top - di.extras.count() - (a + 1), di.extras); // from prev top
 				Varargs v = Dispatch.invoke(state, val, args, a);
-				if (c > 0) {
-					while (--c > 0) stack[a + c - 1] = v.arg(c);
-				} else {
-					di.top = a + v.count();
-					di.extras = v;
-				}
+				writeCallResults(di, stack, a, c, v, false);
 			}
 		}
 	}
@@ -672,6 +674,25 @@ final class LuaInterpreter {
 		}
 	}
 
+	private static void finishConcat(DebugFrame di, LuaValue[] stack, int a, int b) {
+		stack[a] = stack[b];
+		di.top = b;
+	}
+
+	private static void resumeConcat(LuaState state, DebugFrame di, LuaValue[] stack, LuaValue value, int a, int b) throws LuaError, UnwindThrowable {
+		int top = di.top - 1;
+		stack[top - 1] = value;
+
+		int total = top - b;
+		if (total > 1) {
+			// Rewind time, we may end up executing this instruction multiple times.
+			di.pc--;
+			concat(state, di, stack, top, total);
+			di.pc++;
+		}
+		finishConcat(di, stack, a, b);
+	}
+
 	public static void resume(LuaState state, DebugFrame di, LuaInterpretedFunction function, Varargs varargs) throws LuaError, UnwindThrowable {
 		int pc = di.pc++;
 		Prototype p = function.p;
@@ -691,25 +712,13 @@ final class LuaInterpreter {
 					di.flags ^= FLAG_LEQ;
 				}
 
-				if (res == (GETARG_A(i) != 0)) {
-					// We assume the next instruction is a jump and read the branch from there.
-					di.pc += doJump(di, p.code[di.pc], 1);
-				} else {
-					di.pc++;
-				}
+				di.pc = conditionalJump(di, p.code, di.pc, res == (GETARG_A(i) != 0));
 			}
 
 			case OP_CALL, OP_TAILCALL -> {
 				int a = GETARG_A(i);
 				int c = GETARG_C(i);
-				if (c > 0) {
-					LuaValue[] stack = di.stack;
-					while (--c > 0) stack[a + c - 1] = varargs.arg(c);
-					di.extras = NONE;
-				} else {
-					di.extras = varargs;
-					di.top = a + varargs.count();
-				}
+				writeCallResults(di, di.stack, a, c, varargs, true);
 			}
 
 			case OP_SETTABLE, OP_SETTABUP -> {
@@ -725,20 +734,7 @@ final class LuaInterpreter {
 			case OP_CONCAT -> {
 				int a = GETARG_A(i);
 				int b = GETARG_B(i);
-
-				LuaValue[] stack = di.stack;
-				int top = di.top - 1;
-
-				stack[top - 1] = varargs.first();
-				int total = top - b;
-				if (total > 1) {
-					// Rewind time, we may end up executing this instruction multiple times.
-					di.pc--;
-					concat(state, di, stack, top, total);
-					di.pc++;
-				}
-				stack[a] = stack[b];
-				di.top = b;
+				resumeConcat(state, di, di.stack, varargs.first(), a, b);
 			}
 
 			default -> throw reportIllegalResume(state, function.p, pc);
