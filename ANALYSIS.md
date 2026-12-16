@@ -1,0 +1,428 @@
+# Cobalt-Legacy Analysis
+
+**Snapshot reviewed:** `Cobalt-Legacy` at `a8c0113` (2026-10-16), version `0.9.9`, Java 17 bytecode. The checkout is a fork of `cc-tweaked/Cobalt`; the consumer is `Computercraft-Legacy` (Minecraft 1.7.10, GTNH build conventions).
+
+**Method:** Read the full build, source, tests, CI, and consumer integration; ran `./gradlew test`, `./gradlew assemble`, `./gradlew checkerDoubles checkerNonNull`, and dependency reports on Windows with a JDK 25 launcher/Gradle toolchain 17. In parallel I used Plan/Explore/general-purpose subagents for build/JitPack, core runtime, libraries/compiler/API, dead code, and testing. Findings below were cross-checked against the source; a few subagent claims that did not hold up were dropped or corrected (for example, `Pause`/`UnwindState` are used by bytecode instrumentation and `LuaString` really does implement ropes).
+
+---
+
+## 1. Executive summary
+
+- **The library is clean and small:** 102 main Java files (~22.7k lines), one Kotlin build-tools module (~1.9k lines), **zero external runtime dependencies**, and a working Java 17 build. `assemble` produces `cobalt-0.9.9.jar` (187 classes, major version 61, including `module-info.class`) and `cobalt-0.9.9-sources.jar`.
+- **CI does not publish jars:** `.github/workflows/main-ci.yml` only runs `./gradlew build --no-daemon` on Ubuntu/Java 17. The jars exist only on the ephemeral runner. Add artifact upload and a tag release job.
+- **JitPack is not ready yet:** there is no `jitpack.yml`, no git tags, and the version is hardcoded to `0.9.9` (two commits past the 0.9.9 bump). JitPack defaults to a JDK too old for Gradle 9.5.1. Add a `jitpack.yml` that selects JDK 17, tag a fork release, and verify the JitPack coordinate.
+- **GTNH convention plugin is not appropriate here:** Cobalt is not a Minecraft mod. Borrow GTNH patterns (tag-driven versioning, CI artifacts, release workflow, publishing hygiene), not `gtnhconvention`/RFG/Jabel.
+- **Tests are broad but have real gaps and are Windows-fragile:** about 640 test cases cover Lua semantics, upstream Lua 5.1/5.3 scripts, bytecode goldens, coroutine scripts, spec tests, and doubles. On this Windows checkout, 7 tests fail for platform/harness reasons (5 CRLF golden listings, 2 file-system tests). There is no JaCoCo, no coverage floor, no fuzz/property suite, and several subsystems lack direct tests.
+- **The highest-value code fixes are safety and coroutine-state issues:** malformed `BytecodeLoader` input can crash/OOM, `table.create` can allocate absurd sizes, `string.gsub` loses its offset across yields, and `LuaThread`/`DebugState` error cleanup has state leaks/truncation. Standard-library edge cases (negative zero, `bit32.arshift`, `string.pack`, `%x/%u` with NaN/Inf, hex exponent overflow) are also worth fixing.
+- **Big easy wins:** remove unused build-tools coroutines dependency, fix the build-tools jar `Main-Class`, fix the checker output-directory collision, add `.gitattributes`, clean unreferenced test fixtures, and add JaCoCo + CI report artifacts.
+
+### Priority cheat sheet
+
+| Priority | Work |
+|---|---|
+| P0 | Add CI artifact/release jobs; add `.gitattributes` and fix Windows test portability; add `jitpack.yml` + tag/versioning. |
+| P0 | Fix `BytecodeLoader` validation, `table.create`/table allocation bounds, `gsub` yield state, and `LuaThread` error-frame cleanup. |
+| P1 | Add JaCoCo + coverage report artifacts; add tests for the bugs above and for interrupt/unwind/debug/compiler errors. |
+| P1 | Fix `string.format` NaN/Inf, negative zero, `bit32.arshift`, `string.pack`, `table.unpack` slow path, hex exponent overflow, resume paths. |
+| P1 | Harden build: checker output dir, explicit clean task, build-tools manifest, drop unused deps, config cache. |
+| P2 | Performance work (frame stack pooling, FORLOOP boxing, `LuaDouble` formatting, metatable cache), refactors, feature ports. |
+
+---
+
+## 2. Gradle build, CI, JitPack, and GTNH comparison
+
+### 2.1 Current build setup
+
+| Area | Finding |
+|---|---|
+| Plugins | Only `java` and `maven-publish` (`build.gradle.kts:3-6`). No `java-library`, no convention plugin. |
+| Coordinates | `group = "cc.tweaked"`, `version = "0.9.9"` hardcoded (`build.gradle.kts:8-9`). `settings.gradle.kts` sets `rootProject.name = "cobalt"` and includes `build-tools`. |
+| Toolchain | Java 17 toolchain; `withSourcesJar()` (`build.gradle.kts:11-17`). No `foojay-resolver`, `gradle.properties`, or daemon JVM pin. Gradle wrapper is 9.5.1 (`gradle-wrapper.properties:3`), which itself requires a JDK 17+ launcher. |
+| Repositories | `mavenCentral()` only (`build.gradle.kts:19-21`). |
+| Compile/instrument flow | `compileJava` emits to `build/classes/uninstrumentedJava/main`, then `instrumentJava` (a `JavaExec` running `cc.tweaked.cobalt.build.MainKt`) rewrites classes into `build/classes/java/main` (`build.gradle.kts:106-131`). The ASM pass generates coroutine/unwind classes and lambda classes; verified 164 uninstrumented vs 187 final classes. `mainSource.compiledBy(instrumentJava)` wires consumers to the instrumented output. |
+| Fragility in instrumentation | `instrumentJava` depends on the string-named `cleanInstrumentJava` (`build.gradle.kts:113`), which is not declared in the repo; it resolves through Gradle's implicit `clean<TaskName>` rule. The hardcoded directory string (`:110`) and configuration-time `.get()` calls (`:122-123`) are also brittle. Replace with an explicit `Delete` task or cleaner build wiring. |
+| Checker Framework | Two `JavaCompile` tasks run `-proc:only`: `checkerDoubles` (SignednessChecker on `cc.tweaked.cobalt.internal.doubles`) and `checkerNonNull` (NullnessChecker on `cc.tweaked.cobalt`), using Checker Framework 4.1.0 and JDK compiler `--add-exports`/`--add-opens` (`build.gradle.kts:54-104`). Both use the same output directory `classes/java/mainDoubles` (`:65`) even though the second is named `mainNonNull`; this is an output collision waiting to cause cache/up-to-date weirdness. Both passed locally. |
+| Lint/compiler | `-Xlint` is applied to every `JavaCompile` (`:170-172`) with no `-Werror`; local build emits 15 warnings (missing explicit constructors, `OP_TFORLOOP` fallthrough, unchecked cast in `BaseLib:348`, etc.). |
+| Tests | `useJUnitPlatform()`, logging only skipped/failed (`:174-179`). Test deps above. No test task heap/timeout/parallel configuration. |
+| Benchmark | `benchmark` task runs `cc.tweaked.cobalt.benchmark.BenchmarkFull` on the test runtime classpath (`:181-186`), not attached to `build`. |
+| Publishing | Publication `maven` from `components["java"]`; POM still points at upstream `cc-tweaked/Cobalt` URLs (`:138-157`), lists only MIT (not `LICENSE.doubles`), and publishes to `https://maven.squiddev.cc` with `PasswordCredentials` (`:162-167`). No local/GitHub Packages/JitPack repository, no signing, no javadoc jar. Verified no runtime/test/build deps leak into the POM or Gradle module metadata. |
+| Build-tools | Kotlin JVM 2.3.21 + application plugin (`build-tools/build.gradle.kts:1-26`); Java 17; ASM 9.9 bundle; SLF4J 2.0.17; Kotlin stdlib + unused `kotlinx-coroutines-core` 1.10.2. `tasks.jar` sets `Main-Class` to `cc.tweaked.cobalt.build.Main` (`:25`) but the compiled top-level class is `MainKt`; the root build uses the correct `MainKt` (`build.gradle.kts:118`), while the build-tools jar/start scripts are wrong. |
+| CI | `.github/workflows/main-ci.yml`: push/PR on Ubuntu, setup-java 17 Temurin, `./gradlew build --no-daemon`. No Gradle cache action, no `chmod +x`, no artifact upload, no test report upload, no tag/release job, no permissions/concurrency block. |
+| Reproducibility | No explicit `isPreserveFileTimestamps=false` / `isReproducibleFileOrder=true`; the local jar happened to have normalized 1980 timestamps, but make this explicit. `gradlew` is committed executable (`100755`). No `.gitattributes` and no `gradle.properties`. |
+
+**Verified local results:**
+
+- `./gradlew assemble --no-daemon`: success. Produced `build/libs/cobalt-0.9.9.jar` (357,718 bytes, 187 classes, all major 61, includes `module-info.class`) and `build/libs/cobalt-0.9.9-sources.jar` (253,750 bytes).
+- `./gradlew checkerDoubles checkerNonNull --no-daemon`: both tasks succeed (with warnings).
+- `./gradlew test --no-daemon`: 640 tests completed per Gradle output (641 test cases in JUnit XML), **7 failed, 48 skipped** (~586 passed). Details in section 4.
+
+### 2.2 GTNH-ecosystem comparison
+
+Inspected `Computercraft-Legacy`, `CCTweaks-Legacy`, `SolarFlux-Legacy`, `Sync-Legacy`, and `AdditionalPipes-Legacy`.
+
+| GTNH fork convention | Cobalt today | Applicability |
+|---|---|---|
+| `com.gtnewhorizons.gtnhconvention` in `build.gradle.kts`, `gtnhsettingsconvention` in `settings.gradle.kts` | Plain `java` + `maven-publish` | **Do not apply.** The convention is built around RetroFuturaGradle, Minecraft userdev, mod metadata, Mixin/AT, and Java 8/Jabel assumptions. Cobalt is a pure Java 17 library. |
+| Shared `GTNewHorizons/GTNH-Actions-Workflows` build/test and release-tags workflows; per-repo game-test/smoke workflows | Single hand-written Ubuntu job | **Borrow the pattern, not the reusable workflow:** custom build + artifact + release jobs fit Cobalt better. |
+| Tag-derived versioning (Palantir git-version / `VERSION`) and release workflows | Hardcoded `0.9.9`, no tags | **Adopt:** derive version from tag/`VERSION`, tag releases. |
+| Java 25 daemon, JvmDowngrader down to Java 8, shadow + minimize + relocate under `dan200.computercraft.shadow` | Java 17 target, plain jar | **Keep Cobalt at Java 17.** CC-Legacy already downgrades the shadowed Cobalt jar (`enableModernJavaSyntax = jvmDowngrader`, `downgradeTargetVersion = 8`, `shadowImplementation("cc.tweaked:cobalt:0.9.9")`). If a direct Java 8 artifact is ever required, produce a secondary downgraded jar; do not rewrite Cobalt's source for Java 8. |
+| Spotless/Blowdryer, Checkstyle (`AvoidStarImport`), checkstyle on Java 25 | Tabs per `.editorconfig`; 108 wildcard imports | **Don't import GTNH's style rules blindly** — they would fail on existing wildcard imports and formatting. Adopt only if separately configured and accepted. |
+| CurseMaven/Modrinth/CurseForge repos and publishing | Maven Central; publishes to SquidDev Maven | **Not applicable**; keep Maven Central + JitPack/GitHub Packages. |
+| `jitpack.yml`: CCTweaks/SolarFlux/AdditionalPipes use `setupCIWorkspace` (GTNH tasks); Sync uses `jdk: openjdk17` and `install: ./gradlew publishToMavenLocal -x test -x check` | Missing | **Adopt Sync's pattern** adapted to Cobalt (no `setupCIWorkspace`). |
+| Wrappers vary (Gradle 9.7.1 / 9.3.1) and `.java-version`/daemon pin 25 | Gradle 9.5.1, no pin | Optional: pin daemon JVM or add toolchain resolver; CI/JitPack can simply install JDK 17. |
+
+**Takeaway:** keep Cobalt's lightweight build. Add only the portable conventions: CI caching/artifact upload, tag-driven versioning/release, publishing metadata for the fork, `.gitattributes`, config cache, reproducible archives, and javadoc jar.
+
+### 2.3 CI jar production and JitPack for `CC-Legacy`
+
+**CI today:** `./gradlew build` does run `assemble` + `check` (tests + checkers), so a green build proves the jar builds, but Actions discards `build/libs`. It is not downloadable through the Actions UI/API. Recommended workflow:
+
+```yaml
+name: Build
+on:
+  push:
+    branches: [ main ]
+    tags: [ '*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Make wrapper executable
+        run: chmod +x ./gradlew
+      - name: Build, test, and run Checker Framework
+        run: ./gradlew build --stacktrace
+      - name: Upload jars and reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobalt-jars-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/reports/tests/test/
+            build/reports/jacoco/
+          if-no-files-found: error
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobalt-test-results
+          path: build/test-results/test/
+```
+
+Add a tag job (`permissions: contents: write`) that downloads the jars and creates a GitHub Release, or publish to a repository the fork controls with secrets. `cobalt-0.9.9.jar` and its sources jar are the artifacts users need.
+
+**JitPack:**
+
+- Missing: `jitpack.yml`, git tags, fork-aware versioning. JitPack defaults to an old JDK; Gradle 9.5.1 will not run on it, and Cobalt's toolchain requires JDK 17. A minimal config:
+
+```yaml
+jdk:
+  - openjdk17
+before_install:
+  - chmod +x ./gradlew
+install:
+  - ./gradlew publishToMavenLocal -x test -x check --no-daemon
+```
+
+`-x test -x check` keeps JitPack fast and avoids downloading JUnit/JMH/Checker Framework there; GitHub Actions should remain the verification gate. If you want JitPack to verify as well, drop those exclusions.
+
+- **Coordinates:** JitPack's GitHub coordinates are `com.github.MrFuzzihead:Cobalt-Legacy:<tag-or-branch-or-commit>`. Because the build includes a `build-tools` subproject, JitPack may expose the root module as `com.github.MrFuzzihead.Cobalt-Legacy:cobalt:<tag>`; verify on the first tag build (`https://jitpack.io/com/github/MrFuzzihead/Cobalt-Legacy/<tag>/build.log`). `build-tools` has no publication and should not appear. JitPack re-hosts under `com.github.*` regardless of `group = "cc.tweaked"`, as demonstrated by CCTweaks-Legacy consuming CC-Legacy as `com.github.MrFuzzihead:Computercraft-Legacy:3.5.0:dev`.
+- **Tags/version:** no tags exist (`git tag -l` empty). `HEAD` is two commits past the 0.9.9 version bump (`5df90f0`), so publishing this tree as `0.9.9` would collide in meaning with the upstream SquidDev release. Tag a fork version (e.g. `0.9.10` or `0.9.9-fork.1`) and derive `version` from `VERSION`/tag rather than hardcoding, or at least bump it per release.
+- **How CC-Legacy consumes Cobalt:** `Computercraft-Legacy/dependencies.gradle:51` uses `shadowImplementation("cc.tweaked:cobalt:0.9.9")` from `maven.squiddev.cc` (`repositories.gradle:4`). To consume this fork instead: add `maven { url = uri("https://jitpack.io") }` to CC-Legacy's repositories and change the dependency coordinate to the fork's JitPack coordinate. The fork cannot publish to `maven.squiddev.cc` without SquidDev's credentials; the existing `publishing { repositories { maven("https://maven.squiddev.cc") ... } }` block should be gated/replaced for fork releases.
+- **Java 17 integration:** Cobalt uses records, sealed/non-sealed classes, pattern matching, switch expressions, `var`, and Java 9+ APIs (`Arrays.mismatch/equals`, `Objects.requireNonNullElse`); its jar classes and `module-info.class` are major version 61. CC-Legacy handles this by compiling at Java 25 and downgrading shadowed code to Java 8 with JvmDowngrader (`addon.gradle.kts:356-360` explicitly notes Cobalt's Java 17 class files and `java.lang.Record`; check `Computercraft-Legacy/gradle.properties` for `enableModernJavaSyntax = jvmDowngrader` and `downgradeTargetVersion = 8`). The downgraded CC jar contains relocated Cobalt classes under `dan200/computercraft/shadow/...` at major 52 with no `module-info.class`. Direct consumers must be Java 17+ or use the same shadow + downgrade approach. If a direct Java 8 artifact is needed later, adding a JvmDowngrader-produced secondary jar is more realistic than rewriting Cobalt to Java 8.
+
+### 2.4 Build recommendations
+
+**P0**
+1. Replace the CI workflow with artifact upload (+ report upload) and add a tag release workflow; use `gradle/actions/setup-gradle@v4`.
+2. Add `jitpack.yml`, tag a fork release, derive version from tag/`VERSION`, and test the JitPack coordinate in CC-Legacy (add JitPack repo).
+3. Add `.gitattributes` (`* text eol=lf`, binary jars) to fix Windows CRLF snapshot failures and preserve LF for `gradlew`.
+4. Gate/replace the SquidDev publishing repository and update POM URLs/issues/license info to the fork; include `LICENSE` and `LICENSE.doubles` in jars.
+
+**P1**
+5. Fix checker output collision (`build.gradle.kts:65` use a per-checker directory), make `cleanInstrumentJava` explicit, and fix `build-tools/build.gradle.kts:25` `Main-Class` to `cc.tweaked.cobalt.build.MainKt` (or configure `application { mainClass = ... }`).
+6. Add `gradle.properties` with configuration cache/parallel/build cache after verifying `./gradlew build --configuration-cache`; add `withJavadocJar()`, reproducible archive settings, artifact manifest metadata, and license inclusion.
+7. Remove unused `kotlinx-coroutines-core` from build-tools `kotlin` bundle and unused `kotlin-platform` alias; consider dependency locking.
+8. Reduce instrumentation log noise (INFO per generated class) and add a verification task asserting instrumented class count/major version.
+
+---
+
+## 3. Dependencies (current, concise)
+
+**Published `cc.tweaked:cobalt:0.9.9` artifact:**
+
+| Kind | Dependency | Notes |
+|---|---|---|
+| Runtime | **None** | Main source imports only JDK classes, own `org.squiddev.cobalt.*`/`cc.tweaked.cobalt.*`, and Checker Framework annotations. Verified upstream POM/module has no dependencies and jar has no third-party classes. The jar does contain `cc.tweaked.cobalt.internal.*` classes (not exported in `module-info`). |
+| Compile-only | `org.checkerframework:checker-qual:4.1.0` | Annotation only; `requires static transitive` in `module-info.java`. Not needed at runtime on the classpath; modular consumers may need it on the module path. Not in POM. |
+| JDK | Java 17 (class major 61) | Records/sealed classes/switch expressions and Java 9+ APIs are used. |
+
+**Build tooling (not shipped):**
+
+| Where | Dependencies |
+|---|---|
+| Build-tools (`:build-tools`) | Kotlin JVM plugin 2.3.21; `kotlin-stdlib:2.3.21`; `kotlinx-coroutines-core:1.10.2` (**declared but unused**); ASM 9.9 (`asm`, `asm-analysis`, `asm-commons`, `asm-tree`, `asm-util`); `slf4j-api:2.0.17` (implementation); `slf4j-simple:2.0.17` (runtimeOnly). |
+| Checker/tooling | `org.checkerframework:checker:4.1.0` in custom `checkerFramework` configuration; `checker-qual:4.1.0`; Gradle 9.5.1 wrapper. |
+| Tests | JUnit BOM 6.0.3 (`junit-jupiter-api`, `junit-jupiter-params`, `junit-jupiter-engine`, `junit-platform-launcher`), Hamcrest 2.2, JMH 1.37 (`jmh-core` + `jmh-generator-annprocess` annotation processor; transitive jopt-simple 5.0.4, commons-math3 3.6.1). No Mockito, JaCoCo, or AssertJ. |
+| Test resources | ~18 MB: upstream Lua 5.1/5.3 scripts, spec suite, compare/golden outputs, bytecode `.lc` snapshots, double-conversion corpora. No external Lua interpreter is required to build or test. |
+| License files | Main MIT (`LICENSE`); V8-derived doubles code BSD-3 (`LICENSE.doubles`). POM only mentions MIT and jars do not embed either license file. |
+
+**Transitive/leak check:** test and build-tools dependencies do not leak into the published POM/module metadata; Gradle metadata exposes `org.gradle.jvm.version=17`.
+
+---
+
+## 4. Testing situation and improvements
+
+### 4.1 What exists now
+
+- **Code under test:** 102 main files (~22.7k lines); 46 test files (~9.8k lines), of which 25 contain tests; 21 are helpers/fakes/benchmarks/test-only `IoLib`/`OsLib`/`PackageLib`/`SystemLibraries` implementations.
+- **Frameworks:** JUnit 6.0.3 (Jupiter API/params/engine + platform launcher), Hamcrest 2.2, JMH 1.37. No JUnit Vintage. No JaCoCo, Mockito, or property/fuzz library.
+- **Mechanisms:**
+  - `LuaSpecTest`: dynamic JUnit factory walking 14 `spec/*_spec.lua` files (~310 `it` cases), with Java `describe`/`it`/`pending`/`fail` shims. Tags `:!cobalt` are wrapped in a `PendingTest` that expects failure and aborts as skipped; version tags (`:lua>=5.4`) are not actually gated.
+  - `AssertTests`: 35 invocations running 12 top-level Lua assert scripts, 2 table-hash scripts, 18 upstream Lua 5.1 tests (3 skipped by name), and 3 Lua 5.3 tests.
+  - `CompareTest`: 26 golden-output comparisons (17 libs + 8 error-argument scripts) against committed `.out` files; `ScriptHelper` normalizes CRLF for `.out` text comparisons.
+  - `CompilerUnitTests`: 36 golden bytecode tests (23 Lua 5.1 sources, 8 regressions, 5 human-readable listings) plus bytecode dump/reload round-trip. `cobalt.update=true` can silently rewrite snapshots; restrict this to a manual task.
+  - `CoroutineTest` (9 scripts × normal/suspend = 18), `CoroutineLoopTest` (2), `ProtectionTest` (3, timed interrupts), `TableTest`/`TableArrayTest`/`TableHashTest` (32 total), `vm.*` tests (68 including Type 29, UnaryBinaryOperators 30), `internal/doubles` (36 tests plus V8 corpora), and benchmarks (`benchmark` task, `PerformanceBenchmark`, disabled `PerformanceTest`).
+- **Coverage strengths:** Lua value/type/operator behavior, table array/hash mechanics, string library, parser/bytecode generation goldens, coroutine yield tests including `gsub`/pcall/xpcall/debug/load, doubles conversion. Very good foundation for a small runtime.
+- **Reported run:** on this Windows checkout at `a8c0113`, **7 failures, 48 skipped** (47 LuaSpec pending tests + disabled `PerformanceTest`), ~586 passing.
+  - `CompilerUnitTests.listings` ×5: committed `.lc` listing blobs are LF, but this working tree has CRLF (`git ls-files --eol` shows `i/lf w/crlf`) because there is no `.gitattributes` and `core.autocrlf=true`; `Files.readString` preserves CRLF while `Print` emits LF. On a clean Linux CI checkout these should pass.
+  - `AssertTests` `files`: Windows `os.rename` fails with "file is being used by another process" at `files.lua:58` (LoL test leaves a file handle to be closed by GC/collectgarbage; Windows releases handles differently).
+  - `CompareTest` `oslib`: Windows `os.rename`/`os.remove` semantics differ from the Linux-generated `.out` snapshot (the test IoLib/OsLib implementation and/or open temp files). These two are environment/test-harness issues, not evidence of a core Lua regression.
+
+### 4.2 Gaps and risks
+
+- **Untested or lightly tested directly:** `interrupt/InterruptHandler`, `unwind/*`, `internal/unwind/*`, `DebugHook`/`FunctionDebugHook`/`DebugState` hooks/upvalues, `BytecodeLoader`/`BytecodeFormat` error paths and malformed chunks, `NumberParser`/`CharProperties` direct behavior, `LegacyEnv`, `GlobalRegistry`, `ProtectedCall`, `Resumable`, `NonResumableException`, `ResourceLoader`, `SystemBaseLib`, table-size/stack/memory limits, thread safety / multiple independent `LuaState`s, and Lua 5.4/5.5 conformance edge cases.
+- **Portability:** no `.gitattributes`; snapshot/golden strategy depends on checkout line endings; tests write into the working tree (`libs/P1` and root scratch files such as `abc.txt`, `seektest.txt`, `string`, `tmp1.out`, `tmp2.out` were created by this run and cleaned), `TimeZone.setDefault(UTC)` is process-global and not restored, `LuaSpecTest` shares one mutable `LuaState`/`env` across all dynamic tests, and `cobalt.update` can rewrite fixtures in place.
+- **Dead/duplicate test code:** `PerformanceTest` is `@Disabled`; `PerformanceBenchmark` and `cc.tweaked.cobalt.benchmark.*` overlap; `TableTest` duplicates ~12 `TableArrayTest` method bodies; 9 `lua5.1` fixture files are byte-identical between `assert/lua5.1` and `bytecode-compiler/lua5.1`; unreferenced fixtures (`compare/tmp1.out`, `tmp2.out`, `compare/errors/args.*`, `perf/*.out`, `assert/table/table-hash-03.lua`, `bytecode-compiler/lua5.1/verybig.*`, `bytecode-compiler/regressions/controlchars.l`). The last one is a stray binary-like duplicate.
+- **No fuzz/property tests:** malformed bytecode, random Lua programs, numeric boundaries, and pattern matching are natural fuzz targets.
+
+### 4.3 Recommendations
+
+**P0 — reliability and visibility**
+1. **Add JaCoCo** measuring the **instrumented** main classes (`build/classes/java/main`, not `uninstrumentedJava/main`). Generate HTML+XML, upload the report in CI, and add a coverage verification floor after measuring the real baseline. Also verify the report is non-empty (a mismatched class-id tree can look "green" with zero coverage):
+
+```kotlin
+plugins {
+    java
+    jacoco
+    `maven-publish`
+}
+
+jacoco { toolVersion = "0.8.16" } // check latest compatible with Java 17
+
+tasks.test {
+    useJUnitPlatform()
+    maxHeapSize = "1g"
+    timeout.set(java.time.Duration.ofMinutes(15))
+    maxParallelForks = 1
+    testLogging {
+        events("skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStackTraces = true
+        showCauses = true
+    }
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = java.math.BigDecimal("0.00") // replace with measured baseline minus margin
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = java.math.BigDecimal("0.00")
+            }
+        }
+    }
+}
+
+tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
+```
+
+2. **Nail down test portability:** add `.gitattributes` (`*.lua`, `*.out`, `*.lc` as `text eol=lf`); normalize newlines in `CompilerUnitTests.listings` (or compare with `Files.readString(...).replace("\r\n", "\n")`); use `@TempDir` instead of `new File("libs")`/cwd files in `AssertTests` and `ScriptHelper`; restore `TimeZone`/`Locale` after each test; isolate or reset state in `LuaSpecTest`; add a Windows CI matrix entry. Fix or mark the two file-semantics tests explicitly for Windows.
+3. **CI artifacts + reports:** upload `build/libs/*.jar`, `build/reports/tests/test`, `build/test-results/test`, and JaCoCo reports; keep `./gradlew build` as the gate.
+
+**P1 — close behavior gaps**
+4. Add focused tests for the bugs in section 5: malformed/truncated/huge bytecode, `table.create`/`unpack` boundaries, `gsub` yielding replacement (including nil/false and empty matches), `math.random` wide ranges, `LuaThread` error cleanup, `DebugState.shrinkStackIfError`, `string.format` NaN/Inf with `%x/%o/%u`, `-0.0`, `bit32.arshift`, `string.pack` exact 2^(8n) boundary and unterminated `z`, hex exponent overflow, `debug.setmetatable` return value, and resume paths after yielding comparisons/concats.
+5. Add direct tests for interrupt actions (continue/suspend, interrupt during unwind/hook), unwind shapes, `DebugHook` call/line/count/return hooks, `ResourceLoader`/`SystemBaseLib` loaders with in-memory streams, nested `ProtectedCall`, and independent `LuaState` isolation.
+6. Replace hand-maintained `@ValueSource` lists in `AssertTests`/`CompareTest`/`CompilerUnitTests` with `@MethodSource` resource discovery so new fixtures are automatically exercised; add parameterized numeric/string edge matrices.
+
+**P2 — conformance, fuzz, benchmarks**
+7. Port selected `origin/feature/lua-tests` (Lua 5.3 suite) and run a non-blocking differential conformance job against system `lua5.2/5.3/5.4` for `spec/_run.lua`/compare fixtures. Document fixture provenance.
+8. Add deterministic seeded fuzz/property tests (Java JUnit test generating small Lua programs/expressions; round-trip `tonumber(tostring(x))`; malformed bytecode mutation). No need for jqwik unless it proves JUnit 6 compatible.
+9. Keep benchmarks out of `check`; move to a manual `workflow_dispatch` job uploading JMH JSON; remove/retire disabled `PerformanceTest` and consolidate benchmark suites.
+10. Optional consumer integration job: publish a local Cobalt snapshot and build `Computercraft-Legacy` against it to catch binary/API breaks.
+
+**Framework relevance for Cobalt:**
+- **JUnit:** already used and still the right choice; keep JUnit 6/Jupiter, use `@TempDir`, `@Timeout`, parameterized tests. No need to downgrade to CC-Legacy's JUnit 5.8.
+- **JaCoCo:** directly applicable and valuable; measure instrumented classes and enforce a measured floor. CC-Legacy's floor (32% line / 27% branch) is game-coupled and not a target for Cobalt; set Cobalt's own baseline.
+- **Mockito:** low value here. Cobalt is mostly pure, state construction is cheap, and real Lua states + fake lambdas/streams give higher fidelity than mocks. Hand-written fakes are enough for `InterruptHandler`/`ResourceLoader`; mocking `LuaValue`/`LuaState`/`LuaThread` would be counterproductive. Not needed for a first pass.
+- **gameTestMod:** not applicable to a non-Minecraft library; its checks target Forge registries/peripherals/a live server. The analogous idea is the optional headless consumer integration test against CC-Legacy, or a "smoke" Lua program corpus, not a game test.
+
+---
+
+## 5. Code audit: bugs and correctness
+
+Findings below are grouped by severity; all top items were checked against the cited code, and the fix direction is included. Some are latent/host-dependent; confidence notes are explicit.
+
+### Higher severity / high impact
+
+| # | Severity | Location | Issue and fix |
+|---|---|---|---|
+| 1 | **High** | `compiler/BytecodeLoader.java:126-138,166-178,200-208,236-243,262-288,289-292` | **Malformed bytecode crashes instead of returning a Lua `CompileException`.** Unchecked lengths in `loadIntArray` (`n << 2`, `new int[n]`), `loadString` (`new byte[size]`, size cast from 64-bit), `loadConstants`/`loadChildren`; unchecked upvalue-name count indexing `upvalues[i]`; `checkSignature` throws `IllegalArgumentException`; `maxStackSize > LuaC.MAXSTACK (250)` overruns `NILS` in `LuaInterpreter.createStack`; `numParams > maxStackSize` is accepted. Untrusted `load()` of binary chunks can throw Java exceptions/OOM. Default `LuaState` has `bytecodeFormat == null` and CC-Legacy does not enable it, so this is gated on hosts that opt into `LuaBytecodeFormat`/a custom format (tests do); still validate every count against remaining input and max limits, require NUL-terminated strings, reject `maxStackSize > 250`/`parameters > maxStackSize`, wrap failures in `CompileException`, and add fuzz tests. |
+| 2 | **High** | `lib/TableLib.java:118-124`, `LuaTable.java:105-110,385-387,452-460,475-512` | **`table.create(seq, rest)` allows absurd allocations and overflows `setNodeVector`.** The new guard only rejects `>= Integer.MAX_VALUE - 1`; `table.create(0, 1073741825)` reaches `log2(...)=31`, `1 << 31` becomes negative and throws `NegativeArraySizeException`; `table.create(2000000000)` attempts multi-GB allocation/OOM. `setNodeVector` should reject sizes where `1 << log2(size)` overflows; cap preallocation to a sane/configurable maximum (e.g. `1 << 24`) and report argument 2 for the `rest` error. Also validate in `presize`/resize rather than assuming safe input. |
+| 3 | **High** | `lib/StringMatch.java:153-199,285-317,355-360` | **`gsub` loses its offset across yields.** `GSubState` stores `count`/`n` but not `soffset`; resume restarts `soffset = 0`. A yielding replacement that returns `nil`/`false` calls `finishAddValue(lbuf, 0, res, ...)`, duplicating the prefix; empty matches after resume also repeat/advance incorrectly. Add `int offset` to `GSubState`, save it before invoking replacement, restore it on resume, and add coroutine `gsub` tests with nil/false and empty-match patterns. |
+| 4 | **High/Medium** | `LuaThread.java:363-374`, `debug/DebugState.java:190-208` | **Error cleanup leaks/retains debug frames, and stack shrink can truncate active frames.** On uncaught error, `LuaThread` calls `cleanup()` on each frame only, never `popInfo()`/`clear()`/`top` reset, so a thread after an unhandled error (including the main thread if a caller retries on the same state) retains stack/closure/value references; reusing/reporting tracebacks can expose stale frames. Separately, `shrinkStackIfError` copies to `Math.min(top * 2, MAX_SIZE)`; if the error-handler frame is at index 0 (`top == 0`), this copies to length 0 while frame 0 is active, causing `ArrayIndexOutOfBoundsException`. Reset the stack to `top == -1` (popping/clearing frames, updating `javaCount`) on death, and shrink to at least `top + 1` (e.g. `Math.min(Math.max(top + 1, top * 2), MAX_SIZE)`). |
+| 5 | **Medium-High** | `lib/StringMatch.java:334-353,511-565,621-651` | **Pattern matching has unbounded backtracking/recursion and invalid replacement handling.** The "DDoS fix" only added interrupt checks in `singlematch`/`match`; no `matchdepth`/step limit means pathological patterns can spin until an external interrupt fires or overflow the Java stack (`StackOverflowError`). `add_s` treats a non-digit after `%` as a literal (including trailing `%` as NUL) instead of raising `"invalid use of '%' in replacement string"`. Add a depth/step counter with a Lua error (`"pattern too complex"`), validate replacement escapes, and poll interrupts in `matchbalance`/`max_expand`/`min_expand` and UTF-8/string length loops (`StringMatch.java:566-581`, `StringLib.java:262-295`, `Utf8Lib.java:109-145,229-255`). |
+| 6 | **Medium-High** | `lib/StringFormat.java:141-156` | **`string.format("%x"/"%o"/"%u", NaN/Inf)` leaks a Java `NumberFormatException`.** `toUnsignedLong` falls through `asDouble < Long.MAX_VALUE` for NaN/±Inf and calls `new BigDecimal(asDouble)`, which rejects non-finite values. Also `U64_MAX` comparison uses `<= 0`, accepting `2^64` and wrapping to 0; valid range is `0..2^64-1`. Reject non-finite values with `ErrorFactory.argError`, cap at `2^64 - 1`, and add tests. |
+| 7 | **Medium** | `lib/StringPacker.java:268-274,355-401` | **`string.pack`/`unpack` boundary and malformed-data bugs.** `pack` rejects only `string.length() > (1 << (8*n))`; length exactly `2^(8n)` passes and wraps (should be `>=`). `unpack` variable-length string converts `long len` to `int` without checking negative/overflow (`info.size + len + pos` can pass with negative `len`), and `z` without a NUL does not error (`"unfinished string for format 'z'"`) and advances past the end. Validate ranges in `long`, check `len >= 0`/`<= Integer.MAX_VALUE`, and require NUL for `z`. |
+| 8 | **Medium** | `lib/Bit32Lib.java:120-124` (also `103-106,114-117`) | **`bit32.arshift` is wrong for `|disp| >= 32`.** Java masks int shift distances, so `arshift(1, 32)` returns 1 instead of 0 and `arshift(1, -32)` likewise. Add explicit `disp >= 32 -> 0`/`disp <= -32 -> 0` handling (or compute modulo 32 per Lua spec — verify PUC Lua's exact rule for 5.2) and test positive and negative displacement boundaries. `extract`/`replace` `field + width` int overflow can also bypass `> 32`. |
+| 9 | **Medium** | `lib/MathLib.java:187-199,225-243` | **`math.random(low, high)` overflows for wide ranges.** `high - low` can overflow negative (e.g. `math.random(-2^62, 2^62)`); `nextLong(negative)` then returns 0 (biased / not the requested distribution) rather than rejecting the range. Fix the interval check using overflow-safe/unsigned arithmetic and make `nextLong` reject negative `n`; add extreme-range tests. |
+| 10 | **Medium** | `lib/TableLib.java:387-415` | **`table.unpack` slow path lacks result-count validation.** The fast path checks `long size` and throws `"too many results to unpack"`, but the metamethod/userdata slow path does `new LuaValue[end - start + 1]` with int arithmetic. Explicit huge `start`/`stop` or a proxy `__len` can overflow/allocate massively. Share the long-based bounds check before allocating. |
+| 11 | **Medium** | `cc/tweaked/cobalt/internal/string/NumberParser.java:102-172` | **Hex-float exponent overflows `int`, and >30 significant hex digits are rejected.** `givenExponent * 10 + digit` and `exponent += givenExponent` wrap (e.g. `tonumber("0x1p4294967296")` can return 1 instead of `math.huge`); `scanHexDouble` returns NaN for valid long hex mantissas >30 digits. Accumulate/saturate the exponent in `long` and handle excess digits by adjusting the exponent rather than rejecting. |
+| 12 | **Medium** | `LuaDouble.java:90-93` | **Negative zero is destroyed at construction.** `int id = (int) d; return d == id ? LuaInteger.valueOf(id) : new LuaDouble(d);` turns `-0.0` into integer 0, breaking `tostring(-0.0)`, `1 / -0.0`, sign-sensitive formatting (`%a`/`%q`). Check the sign bit (`Double.doubleToRawLongBits`) before the integer fast path; update the tests currently marked `:!cobalt`. |
+| 13 | **Medium** | `function/LuaInterpreter.java:675-744`, normal path `305-329,570-589` | **Coroutine resume paths diverge from normal execution.** On resuming a yielded comparison, the code adds `GETARG_sBx` and increments `di.pc` directly instead of calling `doJump`, skipping `frame.closeUpvalues(a - 1)` for branches that close captured locals. On resuming `OP_CONCAT`, it sets `di.top = top` (pre-concat top minus 1) whereas normal execution sets `di.top = b`; later multret instructions can see stale slots. Route resumed jumps/concat finalization through the same helpers as the normal path and add yield-inside-comparison/concat tests. |
+| 14 | **Medium** | `Buffer.java:168-171` | **`Buffer.append(LuaString, int, int)` reserves the wrong capacity.** It calls `ensure(length)` instead of `ensure(srcLength)`, so appending to a short buffer with a longer slice can write past the backing array (`ArrayIndexOutOfBoundsException`). Latent in current callers, but public API. Fix to `ensure(srcLength)` and test appending slices to empty/short buffers. |
+| 15 | **Medium** | `LuaString.java:79-159,356-358` | **String cache concurrency and two utility bugs.** `LuaString.Cache.instance` is a single mutable static `recentShortStrings` array shared across all `LuaState`s with unsynchronized get/put; concurrent states on different threads can race on cache state and `contents` publication (`contents` is non-final and mutated during rope flattening). Make the cache `ThreadLocal`/synchronized and ensure safe publication/immutability. Also `substring(int beginIndex)` returns `valueOf(..., length - 1)` instead of `length - beginIndex` (wrong result and out-of-range reads for `beginIndex > 0`; currently unused internally) — fix or remove; `valueOf(byte[],off,len)` misses interning for 16..31-byte slices taken from arrays >=32 bytes because it checks source array length (`bytes.length < RECENT_STRINGS_MAX_LENGTH`) rather than `len`. |
+
+### Other semantic/API edge cases
+
+| # | Severity | Location | Issue and fix |
+|---|---|---|---|
+| 16 | Medium | `lib/TableLib.java:130-138,186-229`; `src/test/resources/spec/table_spec.lua:478-486,544-545` | **`table.insert`/`table.remove` accept invalid positions and can corrupt/misbehave.** Fast paths only reject some out-of-range positions; `insert(t, 0, x)` shifts `t[0]` into `t[1]`. PUC Lua 5.2 bounds checks are commented out in tests. Add `1 <= pos <= #t+1` (insert) / `1 <= pos <= #t+1` (remove semantics per Lua version) checks and enable tests. |
+| 17 | Medium | `LuaState.java:194-207` | **`handleInterrupt` can crash on an empty debug stack.** For `InterruptAction.SUSPEND`, `currentThread.getDebugState().getStackUnsafe()` uses `stack[top]`; if an interrupt is raised during host compilation before any frame is pushed (`top == -1`, and `LuaC`/input readers poll interrupts), this throws `ArrayIndexOutOfBoundsException`. Guard empty stack/host boundary and use atomic clear (`getAndSet(false)`) so an interrupt arriving during the handler is not lost. |
+| 18 | Low-Medium | `lib/DebugLib.java:293-308`; `src/test/resources/compare/debuglib.out` | **`debug.setmetatable` returns `true` instead of the object.** Lua 5.2/5.3 return the object `a` (and `pcall(debug.setmetatable, 1, {})` returns `true, 1`); the golden snapshot currently encodes `set=true,false` and `true,true`. Fix the return value and update the snapshot after verifying against PUC Lua. |
+| 19 | Low-Medium | `cc/tweaked/cobalt/internal/string/CharProperties.java:25-27`, `compiler/Lex.java:573-575` | **Lexer treats NUL and arbitrary control bytes as whitespace.** `isSpace` is `c <= ' '`, so raw control bytes outside strings are skipped instead of producing an error; PUC Lua whitespace is only space, `\t`, `\n`, `\v`, `\f`, `\r`. Tighten the predicate and add lexer tests. Note `isSpace` is also used by `\z` handling (`Lex.java:455`), so verify both call sites. |
+| 20 | Low-Medium | `lib/TableLib.java`/`Utf8Lib.java:126` etc. | **Unbounded result arrays from user-controlled ranges.** `utf8.codepoint(s, 1, -1)` allocates `new LuaNumber[j-i+1]` based on string length; `string.byte`/similar batch helpers also need stack/result limits. Enforce a configurable stack/result cap consistently with `table.unpack`. |
+| 21 | Low | `compiler/FuncState.java:795-816` | **Stale divide-by-zero guard in constant folding.** After `OperationHelper.div` stopped special-casing zero, `constFolding` still rejects `v2 == 0` for `OP_DIV`/`OP_MOD`, so `1/0` is not folded (runtime still correct). Either remove the guard or document why infinities/NaN are intentionally skipped. |
+| 22 | Low/design | `LuaUserdata.java:61-64`; `OperationHelper.java:277-283` | **Userdata equality uses raw Java object equality** (`Object.equals`), so distinct wrappers around equal Java objects compare equal without invoking `__eq`. May be intentional for CC wrappers; document it or move policy into the embedding layer. |
+
+### Additional verification notes
+
+- `OperationHelper` arithmetic/unary error helpers (`:176-218`, `:366-390`) decode the current instruction to name the bad operand; they bound-check `pc <= code.length` (should be `<`) and assume the opcode is an arithmetic/unary instruction. Make the decoder defensive and centralize the duplicated logic (see refactors).
+- `StringMatch.match` and `singlematch` poll interrupts per character (volatile read per char) but `matchbalance`/repetition loops do not; the interrupt design is sound for CC's timeout handler but a standalone library has no default limit.
+- `LuaThread.loop` catches `Exception | VirtualMachineError` and wraps it in `LuaError`; catching `OutOfMemoryError`/`StackOverflowError` is intentional for recovery in some cases but can mask JVM failure and lets Lua `pcall` continue after severe conditions. Consider narrowing or documenting.
+- `Origin/feature/persistence` and `origin/feature/memory-accounting-benchmark` exist on remote branches; they are not merged and are discussed in section 8.
+
+---
+
+## 6. Performance optimization opportunities
+
+1. **Per-call stack allocation (`LuaInterpreter.java:44-46,402-403`):** every Lua-to-Lua call allocates `new LuaValue[maxStackSize]` and fills it from `NILS`. Pool/reuse frame stacks (DebugFrame is already pooled) with cleanup-to-NIL on pop; likely the largest GC reduction for call-heavy scripts.
+2. **`OP_FORLOOP` boxing (`LuaInterpreter.java:484-492`):** each numeric loop iteration boxes `valueOf(idx)` outside the small integer cache and calls `checkDouble()` three times. Keep primitive loop state or add a specialized integer loop path, and widen the small-integer cache.
+3. **Arithmetic round-trips (`OperationHelper.java:47-105`):** `add`/`sub`/`div`/`mod`/`pow` convert integers to `double` and back through `LuaDouble.valueOf`, allocating boxed values; only `mul` has an integer fast path. Add integer fast paths with overflow handling and avoid double conversion for same-type operands.
+4. **Double-to-string hot path (`LuaDouble.java:125-159`):** `toLuaStringAuto` allocates a `Buffer`, creates a `LuaString`, converts to a Java `String`, parses it with `Double.valueOf` to test round-trip, and may format a second time at precision 17 — the source's own `FIXME`. Add shortest-round-trip generation or compare directly on the converter's buffer; avoid `String` round-trips. This affects `tostring`, concat, formatting, and error messages.
+5. **Metatable cache invalidation (`LuaTable.java:632-635`):** `setNodeValue` sets `metatableFlags = 0` on every write, so any field update invalidates all cached `__index`/`__newindex`/`__len`/`__eq` entries. Invalidate only the affected cached metamethod key or use per-key versions.
+6. **Table lookup/allocation (`LuaTable.java:795-864,462-467,517,334-336`):** `trySet`/`rawsetImpl` call `getNode` and then `rawset`/`newKey` can look up again; fuse lookup with insertion. `setNodeVector` allocates/fills three arrays per resize and `rehash` allocates `new int[32]`; reuse scratch arrays or use null-sentinel nodes where safe. `hashmod` uses integer modulo per lookup; benchmark mask/multiply alternatives.
+7. **Per-instruction overhead (`LuaInterpreter.java:175-178`, `DebugState.java:329-334`):** every bytecode instruction does a volatile `state.isInterrupted()` read and a virtual `ds.onInstruction` even with no hooks/interrupt handler. Hoist the common no-hook/no-interrupt fast path into locals and refresh when hooks change; keep polling guarantees at call/back-edge/explicit points.
+8. **Pattern matching hot path (`StringMatch.java:511-530,621-651`):** per-character volatile interrupt checks are expensive for long matches; check interrupts per N steps and add a depth/step limit, which also fixes the exponential/stack-overflow risk.
+9. **String interning/ropes (`LuaString.java:93-113,242-308`):** move the recent-string cache to a `ThreadLocal` (also fixes concurrency) and avoid flattening both operands in `compareTo`; extend rope/fast paths where possible. Keep rope behavior (it is real: `contents` is `byte[]` or `LuaString[]`).
+10. **Table utilities (`LuaTable.java:182-187` TODO; `TableLib.java:318-351`):** use `System.arraycopy`/overlap handling in `table.move` for plain tables, and add a fast path for `table.sort` on plain tables with no comparator/metatable (falling back to the yielding path when metamethods are present).
+11. **Number formatting scratch (`DoubleToStringConverter.java:399-465,516-530`, `BigNumDtoa.java:106-115`):** per-call `DecimalRepBuf`/`Bignum`/`FormatOptions` allocations; reuse per-thread scratch buffers and avoid `new FormatOptions` per conversion in `FormatDesc`.
+12. **Lexer/parser allocations (`Lex.java:95-105,185-217,438-464`):** each chunk creates a `HashMap<ByteBuffer, LuaString>` and allocates `ByteBuffer.wrap` per identifier lookup; use a byte-slice interner/reusable table and geometric token-buffer growth.
+
+---
+
+## 7. Dead code, cleanup, and refactors
+
+### 7.1 Dead or likely-dead code
+
+| Item | Confidence | Notes |
+|---|---|---|
+| `Parser.LUA_COMPAT_VARARG` (`compiler/Parser.java:47`) | High | Unused private constant; Lua 5.1 vararg compatibility is gone. |
+| `DebugHook.TAILRETURN` (`debug/DebugHook.java:42`) | High | Unused constant; no `tail return` hook outside LuaJ legacy. |
+| `BytecodeLoader.NUMBER_FORMAT_*` (`compiler/BytecodeLoader.java:44,49,54`) and shadowed field `luacNumberFormat` (`:59`, local at `:314`) | High | Constants are unused internally; field is never assigned/read (only local shadows it). Constants are public in an exported package, so deletion is a low-risk API break; consider deprecating instead. |
+| `Doubles.asNormalizedDiyFp(long)` (`cc/tweaked/cobalt/internal/doubles/Doubles.java:56-60`) | High | `@Deprecated` method that unconditionally throws; no callers. Delete. |
+| Unused import `SignednessGlb` (`cc/tweaked/cobalt/internal/doubles/DecimalRepBuf.java:36`) | High | Remove. |
+| `LuaState.reportInternalError(Throwable)` (`LuaState.java:229-232`) | High | Deprecated, no callers; `Supplier` overload is used. Public exported API; remove/deprecate with intent. |
+| `ValueFactory.varargsOf(LuaValue)` (`ValueFactory.java:164-167`) | High | Deprecated, no internal/test callers; signature API break if removed. |
+| Stale `@Deprecated` on `LuaValue.first()` (`LuaValue.java:701-704`) | High | Method is actively used (`Dispatch`, interpreter, etc.); remove the annotation or migrate callers to `arg(1)`. |
+| `LuaTable.rawsetImpl` public (`LuaTable.java:872`) / `rawset` parameter `valueOf` (`:845`) | High | `rawsetImpl` is an implementation detail leaking as public API; rename parameter that shadows `ValueFactory.valueOf`. |
+| `FormatDesc.ofUnsafe` (`lib/FormatDesc.java:134`) | High | Only used by test `src/test/java/.../lib/system/OsLib.java:261-263`; move the test helper or make the API intentional. |
+| `LuaString.substring(int)` (`LuaString.java:356-358`) | High | Broken and unused internally; fix or delete (see section 5). |
+| `Pause`, `UnwindState` (`internal/unwind/*`) | **Not dead** | `@Deprecated` in source but referenced by generated bytecode and build-tools (`CoroutineInstrumentation.kt:67-69`, `MethodRewriter.kt:60,95,...`). Do not delete; remove misleading `@Deprecated` or document as an instrumentation contract. |
+| `CharProperties.isSpace` | **Not dead** | Used by `Lex` (`:455,573`). The issue is its overly broad range, not deadness. |
+| `isReserved` / `Parse` helpers | Live | `Lex.isReserved` is called by `Parser:490`; don't remove. |
+
+### 7.2 Test fixtures, artifacts, and working tree
+
+- **Test-created scratch files:** tests create `abc.txt`, `seektest.txt`, `string`, `tmp1.out`, `tmp2.out` in the repo root and `libs/P1` in cwd during a run; they were created during this analysis and cleaned up here. Move test I/O to `@TempDir` and add `string`/`seektest`-style names to ignore or fix the tests that write them.
+- **Unreferenced fixtures:** `src/test/resources/compare/tmp1.out`, `compare/tmp2.out`, `compare/errors/args.{lua,out}`, `perf/*.out` (5), `assert/table/table-hash-03.lua`, `bytecode-compiler/lua5.1/verybig.{lua,lc}`, `bytecode-compiler/regressions/controlchars.l`. Verify no directory-glob discovery catches them (only `LuaSpecTest` walks `spec/`).
+- **Duplicates:** 9 Lua 5.1 fixtures are byte-identical between `assert/lua5.1` and `bytecode-compiler/lua5.1`; `TableTest` duplicates ~12 `TableArrayTest` methods; `PerformanceTest`/`PerformanceBenchmark` vs `cc.tweaked.cobalt.benchmark.*` overlap. Deduplicate via shared resources or test-time copy; retire dead performance code.
+- **Staged harness files:** `.pi/agents/Explore.md`, `Plan.md`, `general-purpose.md` are staged in the index (`git diff --cached`); unstage unless deliberately committing agent configs.
+- **Ignored/build files:** `build/`, `build-tools/build/`, `libs/`, `.gradle/` are correctly ignored; no tracked IDE/log files. `build-tools` jar manifest bug and unused debug utilities (`InMemoryClassEmitter` in `ClassEmitter.kt:20`, `Block.dump`/GraphViz helpers, `Extensions.kt:17-20`) should be cleaned or gated behind a debug flag.
+- **Unused build deps:** `kotlinx-coroutines-core` and `kotlin-platform` alias (see section 3).
+
+### 7.3 Duplication and refactors
+
+1. **Break the `internal.string` ↔ `lib` cycle:** `NumberParser` imports `StringLib.isWhitespace` for trimming while `StringLib`/`StringMatch` depend on `internal.string`/`internal/doubles`. Move the whitespace predicate into `CharProperties`/`NumberParser` and decide one definition (lexer whitespace and Lua pattern whitespace intentionally differ in *what* counts; keep explicit helpers rather than a cycle). `NumberParser.scanDouble` also builds `char[]`/`String` and calls `Double.parseDouble`; a direct byte parser could reduce allocations and improve error semantics.
+2. **Deduplicate bytecode error decoding:** `OperationHelper.createArithmeticError` (`:171-200`) and `createUnaryOpError` (`:364-394`) repeat the current-instruction register lookup nearly line-for-line. Extract a shared operand-finding helper; add bounds checks (`pc < code.length`, not `<=`).
+3. **Consolidate number/varargs factories:** many files mix `ValueFactory.valueOf` with direct `LuaInteger.valueOf`/`LuaDouble.valueOf`; `Varargs`/`ValueFactory` repeat depth/flattening logic. Pick one canonical factory path, document integer narrowing/negative-zero/NaN behavior, and add focused tests.
+4. **Encapsulate mutable API:** `LuaState` exposes public mutable metatable fields (`:45-70`), `DebugFrame` exposes public mutable `func`/`closure`/`stack`/`pc`/`flags`/`state`, `Prototype` exposes raw arrays, and `LuaUserdata.metatable` is public. Add setters/accessors while preserving test/CC usage; `DebugLib` currently writes the fields directly.
+5. **Split large monoliths carefully:** `LuaTable` (955 lines) mixes storage/hash, weak references, metatable cache; `Parser` (1459) and `FuncState` (956) are C-transliteration monoliths; `LuaString` mixes ropes, interning, byte operations, and number conversion; `LuaValue` contains `Varargs` implementation classes. Reasonable incremental extractions: `LuaTable.WeakReferences`, a `Rope` helper, moving `ValueFactory`/`Varargs` internals, and unifying instruction metadata (`Lua.java` opmodes vs `LuaC.java` SETARG helpers). Avoid changing public records/sealed hierarchies or emitted bytecode assumptions without rerunning instrumentation and coroutine tests.
+6. **`LuaInterpreter` resume duplication:** `execute` (`:157-584`) and `resume` (`:675-744`) duplicate opcode post-processing and have already diverged (see bug #13). Extract shared jump/close-upvalue, concat, and call-result helpers.
+7. **Build-tools brittleness:** `Names.kt:9-51` and `DefinitionData.kt:57-87` hardcode class/method descriptors; `MethodRewriter` fails with `UnsupportedConstruct` when signatures drift. Document the contract and add a build-time self-check test; fix typos `refernece` (`:456`) and `clase` (`:563`).
+
+### 7.4 Documentation, spelling, and packaging
+
+- Stale LuaJ-era Javadocs: `LuaValue.java:51-84` (`LuaValue.valueOf`, `globals.get(...).call`, `JsePlatform`), `LuaTable.java:55-83,264-268` (`isnil()`, `arg1()`), `Varargs.java:31-73`, `LibFunction.java:68-91` (`org.luaj.vm2.LuaValue`, `OneArgFunction`, `x.checkdouble()`), `LuaInterpretedFunction.java:54-84` (`LuaC.INSTANCE`, `LuaJC`), `LoadState.java:46-56` (nonexistent `JsePlatform.standardGlobals()`; misstates compiler default), `LuaState.java:261` (builder says default compiler is `LuaC`, actual default is `LoadState::interpretedFunction`), `LuaDouble.java:38-44` links private `JSTR_*` constants. Fix broken Javadoc before adding `withJavadocJar()`.
+- Typos/American English: `LuaState.java:50` "threstate"; `ValueFactory.java:150` "metatble"; `LuaInteger.java:64` "eithe"; `LegacyEnv.java:52` and `ErrorFactory.java:52` "behaviour"; `TableLib.java:132,192,208` and `OperationHelper.java:403,450` "Optimised"; `TableOperations.java:114` "behaviour"; `YieldPoint.kt:118` "optimisations". Repo standard is American English.
+- README: the "Efficient concatenation of strings using ropes" claim is accurate (`LuaString.contents` stores `LuaString[]`). However "Using: Don't" is outdated for a fork that integrates this into CC-Legacy; add a fork section with Java 17 requirement, Gradle coordinates/JitPack usage, build/test commands, and the fact that output is Java 17 bytecode. Also note `gradlew`/POM license URL uses `master` while default branch may be `main`.
+- Many newer files lack a license header (e.g. `internal/LegacyEnv.java`, `internal/string/*`, `compiler/Lex.java`, `compiler/BytecodeFormat.java`, several `lib/*`, `build-tools/**/*.kt`); inconsistent with MIT headers elsewhere. Add headers and include `LICENSE`/`LICENSE.doubles` in jars/POM.
+- No package-info for most exported packages (only `function/package-info.java`); add brief package docs since the module exports 8 packages.
+
+---
+
+## 8. Feature ideas
+
+| Idea | Value / notes |
+|---|---|
+| **Sandbox/resource limits (highest fit)** | Validate bytecode headers/counts; cap `table.create`/`table.unpack`/`utf8.codepoint`/`string.rep`/format widths; add match depth/step limits; expose optional per-state instruction/memory budgets. CC executes player Lua, so allocation bombs and malformed `load()` input are directly relevant. |
+| **Memory accounting** | `origin/feature/memory-accounting-benchmark` (`836c86b`, `dfbe962`, ...) adds `cc.tweaked.cobalt.memory.*`/`MarkedLuaValue`/`DepthVarargs`/benchmark. The implementation is naive (identity/visited sets, depth cutoffs, ignores static string cache/weak refs/concurrency). Use it as a starting point for an opt-in measurement API, then a conservative per-computer limit. |
+| **Persistence** | `origin/feature/persistence` (`f9ad51a`, `63a8ff3`) adds `org.squiddev.cobalt.persist` (`ValueWriter`/`ValueReader`, `Serializer`, formats for tables/closures/prototypes/upvalues/stacks/threads) with persistence tests/resources. It is a 2020 branch against old APIs (`DebugHandler`, old `ProtectedCall`, no `Resumable`/`BytecodeFormat`), so port selectively; avoid deserialization DoS with limits and serialize `Resumable`/`DebugFrame` state carefully. Directly useful for saving CC computer state. |
+| **Lua 5.3/5.4/5.5 conformance** | Port the Lua 5.3 test suite from `origin/feature/lua-tests` (~15k lines) with unsupported areas tagged, not expected all-green. Fix current gaps: `coroutine.close`; `warn` (5.4); richer `collectgarbage` options (`stop`, `restart`, `isrunning`, `setpause`, `setstepmul`, generational/incremental); `utf8` lax mode; `debug.setmetatable` return; `-0.0`; `table.create`/`unpack` validation; `string.pack` exactness. |
+| **Source maps / diagnostics** | `Prototype.columnInfo` is populated (`FuncState.java:69,330-335`, `Prototype.columnAt`) and exposed via `debug.getinfo` when `currentcolumn > 0`, but `BytecodeDumper`/`BytecodeLoader` discard it (`BytecodeDumper.java:130-143`, `BytecodeLoader.java:284-285`). Extend the bytecode format with versioning to preserve columns, and add token start/end positions for syntax errors (useful for CC editor diagnostics). |
+| **Java 8 secondary artifact** | `origin/java-6` contains a `CompatibilityChecker.kt` + `downgrade/Downgrade.kt` build-tools experiment that removes `module-info` and downgrades bytecode. Prefer a JvmDowngrader-produced secondary jar if direct Java 8 consumption is needed; keep the Java 17 jar primary. |
+| **Fuzzing/differential testing** | Random Lua program/expression generator under instruction/time limits; malformed-bytecode corpus; differential output vs PUC Lua 5.2/5.3; test `table.insert/remove` bounds and pattern depth. |
+| **API/embedding ergonomics** | Document instrumentation contract for `Pause`/`UnwindState`; make public mutability explicit; add iterator fast paths for `pairs`/`table.foreach` to avoid per-entry `PairVarargs`/`LuaInteger` allocations; provide reusable per-state conversion buffers. |
+
+**Remote branches not merged:** `origin/feature/persistence` (old, potentially useful), `origin/feature/memory-accounting-benchmark` (naive but useful basis), `origin/feature/lua-tests` (Lua 5.3 tests), `origin/java-6` (downgrade/compatibility tooling), `origin/feature/lib-lambda` (old lambda-refactor experiment), `origin/truffle` (no unique content/ancestor).
+
+---
+
+## 9. Suggested sequence
+
+1. **Immediately:** add `.gitattributes`; make CI upload jars/reports and add tag release; add `jitpack.yml`/tag/version derivation; fix Windows tests; add JaCoCo and a measured baseline floor; clean root scratch/staged `.pi` files.
+2. **Safety/correctness sprint:** fix `BytecodeLoader` validation, `table.create`/`table.unpack`/`utf8.codepoint` limits, `gsub` yield state, `LuaThread` error cleanup, `DebugState.shrinkStackIfError`, `string.format` non-finite handling, negative zero, `bit32.arshift`, `string.pack`, hex exponent overflow, and resumed comparison/concat paths; add regression tests for each.
+3. **Build hygiene:** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
+4. **Testing and refactor pass:** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
+5. **Later:** performance work (stack pooling, FORLOOP, LuaDouble formatting, metatable cache), persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
