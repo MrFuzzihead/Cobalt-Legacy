@@ -85,6 +85,10 @@ final class Bignum {
 		return new Bignum(val);
 	}
 
+	public void setZero() {
+		val = BigInteger.ZERO;
+	}
+
 	public void assignHexString(String value) {
 		val = new BigInteger(value, 16);
 	}

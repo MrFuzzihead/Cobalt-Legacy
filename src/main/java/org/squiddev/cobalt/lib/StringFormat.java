@@ -18,6 +18,7 @@ class StringFormat {
 
 		int arg = 1;
 		final Varargs args;
+		final FormatDesc desc = new FormatDesc();
 		FormatDesc current;
 
 		FormatState(LuaString format, Buffer buffer, Varargs args) {
@@ -74,7 +75,8 @@ class StringFormat {
 
 			int argIndex = ++format.arg;
 			LuaValue value = format.args.arg(argIndex);
-			FormatDesc desc = new FormatDesc(fmt, i);
+			FormatDesc desc = format.desc;
+			desc.reset(fmt, i);
 			i += desc.length;
 
 			switch (desc.conversion) {

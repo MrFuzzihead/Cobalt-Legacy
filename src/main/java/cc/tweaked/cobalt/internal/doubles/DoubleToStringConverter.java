@@ -112,7 +112,112 @@ public final class DoubleToStringConverter {
 	 */
 	private static final int MAX_TRAILING_ZEROS = 0;
 
+	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
 	private DoubleToStringConverter() {
+	}
+
+	@SuppressWarnings("assignment")
+	private static final class Scratch {
+		final DecimalRepBuf decimalRep = new DecimalRepBuf(FIXED_REP_CAPACITY);
+		final char[] exponentBuffer = new char[MAX_EXPONENT_LENGTH + 1];
+		char[] hexSignificandBuffer = new char[16];
+		int hexSignificandStart;
+		int hexSignificandLength;
+
+		boolean inUse;
+
+		Symbols symbols;
+		boolean explicitPlus;
+		boolean spaceWhenPositive;
+		boolean alternateForm;
+		int width;
+		boolean zeroPad;
+		boolean leftAdjust;
+
+		Buffer buffer;
+		byte[] bytes;
+		int bytesLength;
+
+		void setOptions(FormatOptions options) {
+			setOptions(
+				options.symbols(), options.explicitPlus(), options.spaceWhenPositive(), options.alternateForm(),
+				options.width(), options.zeroPad(), options.leftAdjust()
+			);
+		}
+
+		void setOptions(Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive, boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust) {
+			this.symbols = symbols;
+			this.explicitPlus = explicitPlus;
+			this.spaceWhenPositive = spaceWhenPositive;
+			this.alternateForm = alternateForm;
+			this.width = width;
+			this.zeroPad = zeroPad;
+			this.leftAdjust = leftAdjust;
+		}
+
+		void begin(Buffer buffer) {
+			this.buffer = buffer;
+			this.bytes = null;
+			this.bytesLength = 0;
+			decimalRep.reset();
+		}
+
+		void begin(byte[] bytes) {
+			this.buffer = null;
+			this.bytes = bytes;
+			this.bytesLength = 0;
+			decimalRep.reset();
+		}
+
+		void append(char c) {
+			if (buffer != null) {
+				buffer.append(c);
+			} else {
+				bytes[bytesLength++] = c < 256 ? (byte) c : 63;
+			}
+		}
+
+		void append(String str) {
+			if (buffer != null) {
+				buffer.append(str);
+			} else {
+				for (int i = 0; i < str.length(); i++) {
+					char c = str.charAt(i);
+					bytes[bytesLength++] = c < 256 ? (byte) c : 63;
+				}
+			}
+		}
+
+		void append(char[] chars, int start, int length) {
+			if (buffer != null) {
+				buffer.append(chars, start, length);
+			} else {
+				for (int i = start; i < start + length; i++) {
+					char c = chars[i];
+					bytes[bytesLength++] = c < 256 ? (byte) c : 63;
+				}
+			}
+		}
+
+		void ensureHexSignificandCapacity(int required) {
+			if (hexSignificandBuffer.length < required) {
+				hexSignificandBuffer = new char[Math.max(required, hexSignificandBuffer.length * 2)];
+			}
+		}
+	}
+
+	private static Scratch borrowScratch() {
+		Scratch scratch = SCRATCH.get();
+		if (scratch.inUse) return new Scratch();
+		scratch.inUse = true;
+		return scratch;
+	}
+
+	private static void releaseScratch(Scratch scratch) {
+		scratch.inUse = false;
+		scratch.buffer = null;
+		scratch.bytes = null;
 	}
 
 	/**
@@ -121,37 +226,37 @@ public final class DoubleToStringConverter {
 	 * If either of them is NULL or the value is not special then the
 	 * function returns false.
 	 */
-	private static void handleSpecialValues(double value, FormatOptions fo, Buffer resultBuilder) {
+	private static void handleSpecialValues(double value, Scratch fo) {
 		boolean sign = value < 0.0;
 
-		int effectiveWidth = fo.width();
-		if (sign || fo.explicitPlus() || fo.spaceWhenPositive()) effectiveWidth--;
+		int effectiveWidth = fo.width;
+		if (sign || fo.explicitPlus || fo.spaceWhenPositive) effectiveWidth--;
 
 		String symbol;
 		boolean isInfinite = Double.isInfinite(value);
 		if (isInfinite) {
-			symbol = fo.symbols().infinitySymbol();
+			symbol = fo.symbols.infinitySymbol();
 		} else if (Double.isNaN(value)) {
-			symbol = fo.symbols().nanSymbol();
+			symbol = fo.symbols.nanSymbol();
 		} else {
 			throw new IllegalStateException("Unreachable");
 		}
 
-		if (!fo.leftAdjust() && symbol.length() < effectiveWidth) {
-			addPadding(resultBuilder, ' ', effectiveWidth - symbol.length());
+		if (!fo.leftAdjust && symbol.length() < effectiveWidth) {
+			addPadding(fo, ' ', effectiveWidth - symbol.length());
 		}
 
 		if (sign) {
-			resultBuilder.append('-');
-		} else if (fo.explicitPlus()) {
-			resultBuilder.append('+');
-		} else if (fo.spaceWhenPositive()) {
-			resultBuilder.append(' ');
+			fo.append('-');
+		} else if (fo.explicitPlus) {
+			fo.append('+');
+		} else if (fo.spaceWhenPositive) {
+			fo.append(' ');
 		}
-		resultBuilder.append(symbol);
+		fo.append(symbol);
 
-		if (fo.leftAdjust() && symbol.length() < effectiveWidth) {
-			addPadding(resultBuilder, ' ', effectiveWidth - symbol.length());
+		if (fo.leftAdjust && symbol.length() < effectiveWidth) {
+			addPadding(fo, ' ', effectiveWidth - symbol.length());
 		}
 	}
 
@@ -164,50 +269,51 @@ public final class DoubleToStringConverter {
 		double value,
 		int length,
 		int exponent,
-		FormatOptions fo,
-		Buffer resultBuilder
+		Scratch fo
 	) {
 		requireArg(decimalDigits.length() != 0, "decimalDigits must not be empty");
 		requireArg(length <= decimalDigits.length(), "length must be smaller than decimalDigits");
 
 		assert (double) exponent < 1e4;
-		ExponentPart exponentPart = createExponentPart(exponent, MIN_EXPONENT_WIDTH);
+		char[] exponentBuffer = fo.exponentBuffer;
+		int exponentStart = createExponentPart(exponent, MIN_EXPONENT_WIDTH, exponentBuffer);
+		int exponentLength = exponentBuffer.length - exponentStart;
 
-		boolean emitTrailingPoint = fo.alternateForm();
+		boolean emitTrailingPoint = fo.alternateForm;
 
 		int padWidth = 0;
-		if (fo.width() > 0) {
-			int valueWidth = calculateExpWidth(length, fo, exponentPart, shouldEmitMinus(value), emitTrailingPoint);
-			padWidth = fo.width() - valueWidth;
+		if (fo.width > 0) {
+			int valueWidth = calculateExpWidth(length, fo, exponentLength, shouldEmitMinus(value), emitTrailingPoint);
+			padWidth = fo.width - valueWidth;
 		}
 
-		if (padWidth > 0 && !fo.leftAdjust() && !fo.zeroPad()) {
-			addPadding(resultBuilder, ' ', padWidth);
+		if (padWidth > 0 && !fo.leftAdjust && !fo.zeroPad) {
+			addPadding(fo, ' ', padWidth);
 		}
 
-		appendSign(value, fo, resultBuilder);
+		appendSign(value, fo);
 
-		if (padWidth > 0 && !fo.leftAdjust() && fo.zeroPad()) {
-			addPadding(resultBuilder, '0', padWidth);
+		if (padWidth > 0 && !fo.leftAdjust && fo.zeroPad) {
+			addPadding(fo, '0', padWidth);
 		}
 
-		resultBuilder.append(decimalDigits.charAt(0));
+		fo.append(decimalDigits.charAt(0));
 		if (length != 1) {
-			resultBuilder.append('.');
-			resultBuilder.append(decimalDigits.getBuffer(), 1, length - 1);
-		} else if (fo.alternateForm()) {
-			resultBuilder.append('.');
+			fo.append('.');
+			fo.append(decimalDigits.getBuffer(), 1, length - 1);
+		} else if (fo.alternateForm) {
+			fo.append('.');
 		}
-		resultBuilder.append((char) fo.symbols().exponentCharacter());
-		resultBuilder.append(exponentPart.buffer(), exponentPart.start(), exponentPart.length());
+		fo.append((char) fo.symbols.exponentCharacter());
+		fo.append(exponentBuffer, exponentStart, exponentLength);
 
 		// zeroPad is ignored if leftAdjust is set
-		if (padWidth > 0 && fo.leftAdjust()) {
-			addPadding(resultBuilder, ' ', padWidth);
+		if (padWidth > 0 && fo.leftAdjust) {
+			addPadding(fo, ' ', padWidth);
 		}
 	}
 
-	private static ExponentPart createExponentPart(int exponent, int minLength) {
+	private static int createExponentPart(int exponent, int minLength, char[] buffer) {
 		boolean sign = false;
 		if (exponent < 0) {
 			sign = true;
@@ -215,7 +321,6 @@ public final class DoubleToStringConverter {
 		}
 
 		// +1 to make room for '-' or '+'
-		char[] buffer = new char[MAX_EXPONENT_LENGTH + 1];
 		int firstCharPos = MAX_EXPONENT_LENGTH + 1;
 		if (exponent == 0) {
 			buffer[--firstCharPos] = '0';
@@ -233,7 +338,7 @@ public final class DoubleToStringConverter {
 
 		buffer[--firstCharPos] = sign ? '-' : '+';
 
-		return new ExponentPart(buffer, firstCharPos, (MAX_EXPONENT_LENGTH + 1) - firstCharPos);
+		return firstCharPos;
 	}
 
 	/**
@@ -246,8 +351,7 @@ public final class DoubleToStringConverter {
 		DecimalRepBuf decimalDigits,
 		double value,
 		int digitsAfterPoint,
-		FormatOptions fo,
-		Buffer resultBuilder
+		Scratch fo
 	) {
 		int decimalPoint = decimalDigits.getPointPosition();
 		int digitsLength = decimalDigits.length();
@@ -257,60 +361,60 @@ public final class DoubleToStringConverter {
 		}
 
 		int padWidth = 0;
-		if (fo.width() > 0) {
-			int valueWidth = calculateDecimalWidth(decimalDigits, fo, digitsAfterPoint, shouldEmitMinus(value), fo.alternateForm());
-			padWidth = fo.width() - valueWidth;
+		if (fo.width > 0) {
+			int valueWidth = calculateDecimalWidth(decimalDigits, fo, digitsAfterPoint, shouldEmitMinus(value), fo.alternateForm);
+			padWidth = fo.width - valueWidth;
 		}
 
 		// space padding before the number and sign
-		if (padWidth > 0 && !fo.leftAdjust() && !fo.zeroPad()) {
-			addPadding(resultBuilder, ' ', padWidth);
+		if (padWidth > 0 && !fo.leftAdjust && !fo.zeroPad) {
+			addPadding(fo, ' ', padWidth);
 		}
 
-		appendSign(value, fo, resultBuilder);
+		appendSign(value, fo);
 
 		// zero padding after the sign, before the rest of the number
-		if (padWidth > 0 && !fo.leftAdjust() && fo.zeroPad()) {
-			addPadding(resultBuilder, '0', padWidth);
+		if (padWidth > 0 && !fo.leftAdjust && fo.zeroPad) {
+			addPadding(fo, '0', padWidth);
 		}
 
 		// Create a representation that is padded with zeros if needed.
 		if (decimalPoint <= 0) {
 			// "0.00000decimal_rep" or "0.000decimal_rep00".
-			resultBuilder.append('0');
+			fo.append('0');
 			if (digitsAfterPoint > 0) {
-				resultBuilder.append('.');
+				fo.append('.');
 
-				addPadding(resultBuilder, '0', -decimalPoint);
+				addPadding(fo, '0', -decimalPoint);
 				assert digitsLength <= digitsAfterPoint - (-decimalPoint);
-				resultBuilder.append(decimalDigits.getBuffer(), 0, decimalDigits.length());
+				fo.append(decimalDigits.getBuffer(), 0, decimalDigits.length());
 				int remainingDigits = digitsAfterPoint - (-decimalPoint) - digitsLength;
-				addPadding(resultBuilder, '0', remainingDigits);
+				addPadding(fo, '0', remainingDigits);
 			}
 		} else if (decimalPoint >= digitsLength) {
 			// "decimal_rep0000.00000" or "decimalRep.0000".
-			resultBuilder.append(decimalDigits.getBuffer(), 0, decimalDigits.length());
-			addPadding(resultBuilder, '0', decimalPoint - digitsLength);
+			fo.append(decimalDigits.getBuffer(), 0, decimalDigits.length());
+			addPadding(fo, '0', decimalPoint - digitsLength);
 			if (digitsAfterPoint > 0) {
-				resultBuilder.append('.');
-				addPadding(resultBuilder, '0', digitsAfterPoint);
+				fo.append('.');
+				addPadding(fo, '0', digitsAfterPoint);
 			}
 		} else {
 			// "decima.l_rep000".
 			assert digitsAfterPoint > 0;
-			resultBuilder.append(decimalDigits.getBuffer(), 0, decimalPoint);
-			resultBuilder.append('.');
+			fo.append(decimalDigits.getBuffer(), 0, decimalPoint);
+			fo.append('.');
 			assert digitsLength - decimalPoint <= digitsAfterPoint;
-			resultBuilder.append(decimalDigits.getBuffer(), decimalPoint, digitsLength - decimalPoint);
+			fo.append(decimalDigits.getBuffer(), decimalPoint, digitsLength - decimalPoint);
 			int remainingDigits = digitsAfterPoint - (digitsLength - decimalPoint);
-			addPadding(resultBuilder, '0', remainingDigits);
+			addPadding(fo, '0', remainingDigits);
 		}
-		if (digitsAfterPoint == 0 && fo.alternateForm()) {
-			resultBuilder.append('.');
+		if (digitsAfterPoint == 0 && fo.alternateForm) {
+			fo.append('.');
 		}
 
-		if (padWidth > 0 && fo.leftAdjust()) {
-			addPadding(resultBuilder, fo.zeroPad() ? '0' : ' ', padWidth);
+		if (padWidth > 0 && fo.leftAdjust) {
+			addPadding(fo, fo.zeroPad ? '0' : ' ', padWidth);
 		}
 	}
 
@@ -318,7 +422,7 @@ public final class DoubleToStringConverter {
 	 * Calculate the print width of the decimal digits.
 	 */
 	private static int calculateDecimalWidth(
-		DecimalRepBuf decimalDigits, FormatOptions fo, int digitsAfterPoint, boolean emitMinus, boolean emitTrailingPoint
+		DecimalRepBuf decimalDigits, Scratch fo, int digitsAfterPoint, boolean emitMinus, boolean emitTrailingPoint
 	) {
 		int decimalPoint = decimalDigits.getPointPosition();
 		int digitsLength = decimalDigits.length();
@@ -340,17 +444,17 @@ public final class DoubleToStringConverter {
 			}
 		}
 		if (digitsAfterPoint == 0 && emitTrailingPoint) valueWidth += 1; // trailing point
-		if (emitMinus || fo.explicitPlus() || fo.spaceWhenPositive()) valueWidth++; // '-', '+', or ' '
+		if (emitMinus || fo.explicitPlus || fo.spaceWhenPositive) valueWidth++; // '-', '+', or ' '
 		return valueWidth;
 	}
 
 	private static int calculateExpWidth(
-		int digitsLength, FormatOptions fo, ExponentPart exponentPart, boolean emitMinus, boolean emitTrailingPoint
+		int digitsLength, Scratch fo, int exponentLength, boolean emitMinus, boolean emitTrailingPoint
 	) {
 		// length of digits + exponent digits + decimal point + exponent character
-		int valueWidth = digitsLength + exponentPart.length() + (digitsLength > 1 ? 2 : 1);
+		int valueWidth = digitsLength + exponentLength + (digitsLength > 1 ? 2 : 1);
 		if (digitsLength == 1 && emitTrailingPoint) valueWidth += 1; // trailing point
-		if (emitMinus || fo.explicitPlus() || fo.spaceWhenPositive()) valueWidth++; // '-', '+', or ' '
+		if (emitMinus || fo.explicitPlus || fo.spaceWhenPositive) valueWidth++; // '-', '+', or ' '
 		return valueWidth;
 	}
 
@@ -398,10 +502,35 @@ public final class DoubleToStringConverter {
 	 *                                  characters (one additional character for the sign, and one for the decimal point).
 	 */
 	public static void toFixed(double value, int requestedDigits, FormatOptions formatOptions, Buffer resultBuilder) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(formatOptions);
+			scratch.begin(resultBuilder);
+			toFixed(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	public static void toFixed(
+		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
+		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
+	) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(symbols, explicitPlus, spaceWhenPositive, alternateForm, width, zeroPad, leftAdjust);
+			scratch.begin(resultBuilder);
+			toFixed(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	private static void toFixed(double value, int requestedDigits, Scratch formatOptions) {
 		// DOUBLE_CONVERSION_ASSERT(MAX_FIXED_DIGITS_BEFORE_POINT == 60);
 
 		if (Doubles.isSpecial(value)) {
-			handleSpecialValues(value, formatOptions, resultBuilder);
+			handleSpecialValues(value, formatOptions);
 			return;
 		}
 
@@ -415,10 +544,10 @@ public final class DoubleToStringConverter {
 		}
 
 		// Find a sufficiently precise decimal representation of n.
-		DecimalRepBuf decimalRep = new DecimalRepBuf(FIXED_REP_CAPACITY);
+		DecimalRepBuf decimalRep = formatOptions.decimalRep;
 		doubleToAscii(value, DtoaMode.FIXED, requestedDigits, decimalRep);
 
-		createDecimalRepresentation(decimalRep, value, requestedDigits, formatOptions, resultBuilder);
+		createDecimalRepresentation(decimalRep, value, requestedDigits, formatOptions);
 	}
 
 	/**
@@ -445,8 +574,33 @@ public final class DoubleToStringConverter {
 	 * @throws IllegalArgumentException if <code>requestedDigits > MAX_EXPONENTIAL_DIGITS</code>
 	 */
 	public static void toExponential(double value, int requestedDigits, FormatOptions formatOptions, Buffer resultBuilder) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(formatOptions);
+			scratch.begin(resultBuilder);
+			toExponential(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	public static void toExponential(
+		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
+		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
+	) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(symbols, explicitPlus, spaceWhenPositive, alternateForm, width, zeroPad, leftAdjust);
+			scratch.begin(resultBuilder);
+			toExponential(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	private static void toExponential(double value, int requestedDigits, Scratch formatOptions) {
 		if (Doubles.isSpecial(value)) {
-			handleSpecialValues(value, formatOptions, resultBuilder);
+			handleSpecialValues(value, formatOptions);
 			return;
 		}
 
@@ -460,7 +614,7 @@ public final class DoubleToStringConverter {
 
 
 		// DOUBLE_CONVERSION_ASSERT(EXPONENTIAL_REP_CAPACITY > BASE_10_MAXIMAL_LENGTH);
-		DecimalRepBuf decimalRep = new DecimalRepBuf(EXPONENTIAL_REP_CAPACITY);
+		DecimalRepBuf decimalRep = formatOptions.decimalRep;
 
 		doubleToAscii(value, DtoaMode.PRECISION, requestedDigits + 1, decimalRep);
 		assert decimalRep.length() <= requestedDigits + 1;
@@ -468,7 +622,7 @@ public final class DoubleToStringConverter {
 		decimalRep.zeroExtend(requestedDigits + 1);
 
 		int exponent = decimalRep.getPointPosition() - 1;
-		createExponentialRepresentation(decimalRep, value, decimalRep.length(), exponent, formatOptions, resultBuilder);
+		createExponentialRepresentation(decimalRep, value, decimalRep.length(), exponent, formatOptions);
 	}
 
 	/**
@@ -515,8 +669,51 @@ public final class DoubleToStringConverter {
 	 *                                  <code>precision > MAX_PRECISION_DIGITS</code>
 	 */
 	public static void toPrecision(double value, int precision, FormatOptions formatOptions, Buffer resultBuilder) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(formatOptions);
+			scratch.begin(resultBuilder);
+			toPrecision(value, precision, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	/**
+	 * Format {@code value} at the given precision directly into a caller-provided byte array. The array is written using
+	 * the same ASCII encoding as {@link Buffer} and must be large enough to hold the result.
+	 *
+	 * @return the number of bytes written
+	 */
+	public static int toPrecisionBytes(double value, int precision, FormatOptions formatOptions, byte[] result) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(formatOptions);
+			scratch.begin(result);
+			toPrecision(value, precision, scratch);
+			return scratch.bytesLength;
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	public static void toPrecision(
+		double value, int precision, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
+		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
+	) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(symbols, explicitPlus, spaceWhenPositive, alternateForm, width, zeroPad, leftAdjust);
+			scratch.begin(resultBuilder);
+			toPrecision(value, precision, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	private static void toPrecision(double value, int precision, Scratch formatOptions) {
 		if (Doubles.isSpecial(value)) {
-			handleSpecialValues(value, formatOptions, resultBuilder);
+			handleSpecialValues(value, formatOptions);
 			return;
 		}
 
@@ -526,7 +723,7 @@ public final class DoubleToStringConverter {
 
 		// Find a sufficiently precise decimal representation of n.
 		// Add one for the terminating null character.
-		DecimalRepBuf decimalRep = new DecimalRepBuf(PRECISION_REP_CAPACITY);
+		DecimalRepBuf decimalRep = formatOptions.decimalRep;
 		doubleToAscii(value, DtoaMode.PRECISION, precision, decimalRep);
 		assert decimalRep.length() <= precision;
 
@@ -536,7 +733,7 @@ public final class DoubleToStringConverter {
 		int exponent = decimalPoint - 1;
 
 		boolean asExponential = (-decimalPoint + 1 > MAX_LEADING_ZEROS) || (decimalPoint - precision > MAX_TRAILING_ZEROS);
-		if (!formatOptions.alternateForm()) {
+		if (!formatOptions.alternateForm) {
 			// Truncate trailing zeros that occur after the decimal point (if exponential,
 			// that is everything after the first digit).
 			decimalRep.truncateZeros(asExponential);
@@ -549,9 +746,9 @@ public final class DoubleToStringConverter {
 			// is allowed to return less characters.
 			decimalRep.zeroExtend(precision);
 
-			createExponentialRepresentation(decimalRep, value, precision, exponent, formatOptions, resultBuilder);
+			createExponentialRepresentation(decimalRep, value, precision, exponent, formatOptions);
 		} else {
-			createDecimalRepresentation(decimalRep, value, Math.max(0, precision - decimalRep.getPointPosition()), formatOptions, resultBuilder);
+			createDecimalRepresentation(decimalRep, value, Math.max(0, precision - decimalRep.getPointPosition()), formatOptions);
 		}
 	}
 
@@ -565,43 +762,70 @@ public final class DoubleToStringConverter {
 	 * @param resultBuilder   The buffer to output to.
 	 */
 	public static void toHex(double value, int requestedDigits, FormatOptions formatOptions, Buffer resultBuilder) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(formatOptions);
+			scratch.begin(resultBuilder);
+			toHex(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	public static void toHex(
+		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
+		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
+	) {
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.setOptions(symbols, explicitPlus, spaceWhenPositive, alternateForm, width, zeroPad, leftAdjust);
+			scratch.begin(resultBuilder);
+			toHex(value, requestedDigits, scratch);
+		} finally {
+			releaseScratch(scratch);
+		}
+	}
+
+	private static void toHex(double value, int requestedDigits, Scratch formatOptions) {
 		if (Doubles.isSpecial(value)) {
-			handleSpecialValues(value, formatOptions, resultBuilder);
+			handleSpecialValues(value, formatOptions);
 			return;
 		}
 
 		boolean negative = shouldEmitMinus(value);
 
 		double absValue = Math.abs(value);
-		ExponentPart significand = createHexSignificand(absValue, requestedDigits, formatOptions);
+		createHexSignificand(absValue, requestedDigits, formatOptions);
 
 		int exponentValue = absValue == 0 ? 0 : Doubles.exponent(absValue) + Doubles.PHYSICAL_SIGNIFICAND_SIZE;
-		ExponentPart exponent = createExponentPart(exponentValue, 1);
+		char[] exponentBuffer = formatOptions.exponentBuffer;
+		int exponentStart = createExponentPart(exponentValue, 1, exponentBuffer);
+		int exponentLength = exponentBuffer.length - exponentStart;
 
-		int valueWidth = significand.length() + exponent.length() + 3;
-		if (negative || formatOptions.explicitPlus() || formatOptions.spaceWhenPositive()) valueWidth++;
-		int padWidth = formatOptions.width() <= 0 ? 0 : formatOptions.width() - valueWidth;
+		int valueWidth = formatOptions.hexSignificandLength + exponentLength + 3;
+		if (negative || formatOptions.explicitPlus || formatOptions.spaceWhenPositive) valueWidth++;
+		int padWidth = formatOptions.width <= 0 ? 0 : formatOptions.width - valueWidth;
 
-		if (padWidth > 0 && !formatOptions.leftAdjust() && !formatOptions.zeroPad()) {
-			addPadding(resultBuilder, ' ', padWidth);
+		if (padWidth > 0 && !formatOptions.leftAdjust && !formatOptions.zeroPad) {
+			addPadding(formatOptions, ' ', padWidth);
 		}
 
-		appendSign(value, formatOptions, resultBuilder);
-		resultBuilder.append('0');
-		resultBuilder.append(formatOptions.symbols().hexSeparator());
+		appendSign(value, formatOptions);
+		formatOptions.append('0');
+		formatOptions.append(formatOptions.symbols.hexSeparator());
 
-		if (padWidth > 0 && !formatOptions.leftAdjust() && formatOptions.zeroPad()) {
-			addPadding(resultBuilder, '0', padWidth);
+		if (padWidth > 0 && !formatOptions.leftAdjust && formatOptions.zeroPad) {
+			addPadding(formatOptions, '0', padWidth);
 		}
 
-		resultBuilder.append(significand.buffer(), significand.start(), significand.length());
-		resultBuilder.append(formatOptions.symbols().hexExponent());
-		resultBuilder.append(exponent.buffer(), exponent.start(), exponent.length());
+		formatOptions.append(formatOptions.hexSignificandBuffer, formatOptions.hexSignificandStart, formatOptions.hexSignificandLength);
+		formatOptions.append(formatOptions.symbols.hexExponent());
+		formatOptions.append(exponentBuffer, exponentStart, exponentLength);
 
-		if (padWidth > 0 && formatOptions.leftAdjust()) addPadding(resultBuilder, ' ', padWidth);
+		if (padWidth > 0 && formatOptions.leftAdjust) addPadding(formatOptions, ' ', padWidth);
 	}
 
-	private static ExponentPart createHexSignificand(double value, int requestedDigits, FormatOptions fo) {
+	private static void createHexSignificand(double value, int requestedDigits, Scratch fo) {
 		// Compute the significand, and then truncate it to requestedDigits
 		int shiftDistance = requestedDigits == -1 || requestedDigits >= 13 ? 0 : Doubles.SIGNIFICAND_SIZE - (1 + requestedDigits * 4);
 		long significand = Doubles.significand(value);
@@ -615,7 +839,8 @@ public final class DoubleToStringConverter {
 		if ((leastZero && round && sticky) || (!leastZero && round)) truncatedSig++;
 
 		final int minLength = 15;
-		char[] mainBuffer = new char[minLength + Math.max(0, requestedDigits)];
+		fo.ensureHexSignificandCapacity(minLength + Math.max(0, requestedDigits));
+		char[] mainBuffer = fo.hexSignificandBuffer;
 
 		// Now blat out the long
 		int i = minLength, end = minLength - 1;
@@ -624,7 +849,7 @@ public final class DoubleToStringConverter {
 			var digit = shrinkingSig & 0xf;
 			mainBuffer[--i] = digit <= 9
 				? UnsignedValues.digitToChar(digit)
-				: (char) (fo.symbols().hexBase() + (digit - 10));
+				: (char) (fo.symbols.hexBase() + (digit - 10));
 			shrinkingSig >>>= 4L;
 		} while (shrinkingSig != 0);
 
@@ -639,13 +864,14 @@ public final class DoubleToStringConverter {
 		while (end < expectedEnd) mainBuffer[++end] = '0';
 
 		// Add a decimal place in.
-		if (end - i > 0 || fo.alternateForm()) {
+		if (end - i > 0 || fo.alternateForm) {
 			mainBuffer[i - 1] = mainBuffer[i];
 			mainBuffer[i] = '.';
 			i--;
 		}
 
-		return new ExponentPart(mainBuffer, i, end - i + 1);
+		fo.hexSignificandStart = i;
+		fo.hexSignificandLength = end - i + 1;
 	}
 
 	@SuppressWarnings("operation.mixed.unsignedrhs")
@@ -653,13 +879,13 @@ public final class DoubleToStringConverter {
 		return (Double.doubleToRawLongBits(value) & Doubles.SIGN_MASK) != 0;
 	}
 
-	private static void appendSign(double value, FormatOptions formatOptions, Buffer resultBuilder) {
+	private static void appendSign(double value, Scratch formatOptions) {
 		if (shouldEmitMinus(value)) {
-			resultBuilder.append('-');
-		} else if (formatOptions.spaceWhenPositive()) {
-			resultBuilder.append(' ');
-		} else if (formatOptions.explicitPlus()) {
-			resultBuilder.append('+');
+			formatOptions.append('-');
+		} else if (formatOptions.spaceWhenPositive) {
+			formatOptions.append(' ');
+		} else if (formatOptions.explicitPlus) {
+			formatOptions.append('+');
 		}
 	}
 
@@ -773,7 +999,7 @@ public final class DoubleToStringConverter {
 	 * Add character padding to the builder. If count is non-positive,
 	 * nothing is added to the builder.
 	 */
-	private static void addPadding(Buffer sb, char character, int count) {
+	private static void addPadding(Scratch sb, char character, int count) {
 		for (int i = count; i > 0; i--) sb.append(character);
 	}
 
@@ -822,10 +1048,4 @@ public final class DoubleToStringConverter {
 		);
 	}
 
-	private record ExponentPart(char[] buffer, int start, int length) {
-		@Override
-		public String toString() {
-			return "Exponent(" + String.valueOf(buffer, start, length) + ")";
-		}
-	}
 }

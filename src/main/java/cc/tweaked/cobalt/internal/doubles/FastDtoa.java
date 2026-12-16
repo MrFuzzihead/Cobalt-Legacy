@@ -55,6 +55,29 @@ final class FastDtoa {
 	 */
 	private static final int MAXIMAL_TARGET_EXPONENT = -32;
 
+	private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+	private static final class Scratch {
+		final @Unsigned int[] divisor = new int[1];
+		final int[] divisorExponentPlusOne = new int[1];
+		final int[] kappa = new int[1];
+		final int[] decimalExponent = new int[1];
+		final DiyFp[] tenMk = new DiyFp[1];
+		final int[] mk = new int[1];
+		boolean inUse;
+	}
+
+	private static Scratch borrowScratch() {
+		Scratch scratch = SCRATCH.get();
+		if (scratch.inUse) return new Scratch();
+		scratch.inUse = true;
+		return scratch;
+	}
+
+	private static void releaseScratch(Scratch scratch) {
+		scratch.inUse = false;
+	}
+
 	/**
 	 * Rounds the buffer upwards if the result is closer to v by possibly adding
 	 * 1 to the buffer. If the precision of the calculation is not sufficient to
@@ -164,7 +187,8 @@ final class FastDtoa {
 	 * then false is returned. This usually happens rarely, but the failure-rate
 	 * increases with higher requestedDigits.
 	 */
-	private static boolean digitGenCounted(DiyFp w, int requestedDigits, DecimalRepBuf buf, int[] kappa) {
+	private static boolean digitGenCounted(DiyFp w, int requestedDigits, DecimalRepBuf buf, Scratch scratch) {
+		int[] kappa = scratch.kappa;
 		assert MINIMAL_TARGET_EXPONENT <= w.exponent() && w.exponent() <= MAXIMAL_TARGET_EXPONENT;
 		// w is assumed to have an error less than 1 unit. Whenever w is scaled we
 		// also scale its error.
@@ -181,8 +205,8 @@ final class FastDtoa {
 		@Unsigned int divisor;
 		int divisorExponentPlusOne;
 		{
-			int[] inDivisorExponentPlusOne = new int[1];
-			@Unsigned int[] inDivisor = new int[1];
+			@Unsigned int[] inDivisor = scratch.divisor;
+			int[] inDivisorExponentPlusOne = scratch.divisorExponentPlusOne;
 			biggestPowerTen(integrals, DiyFp.SIGNIFICAND_SIZE - (-one.exponent()),
 				inDivisor, inDivisorExponentPlusOne);
 			divisor = inDivisor[0];
@@ -245,13 +269,13 @@ final class FastDtoa {
 	 * grisu3 is too imprecise for real halfway cases (1.5 will not work) and
 	 * therefore the rounding strategy for halfway cases is irrelevant.
 	 */
-	private static boolean grisu3Counted(double v, int requestedDigits, DecimalRepBuf buf, int[] decimalExponent) {
+	private static boolean grisu3Counted(double v, int requestedDigits, DecimalRepBuf buf, Scratch scratch) {
 		DiyFp w = Doubles.asNormalizedDiyFp(v);
 		DiyFp ten_mk;  // Cached power of ten: 10^-k
 		int mk;        // -k
 		{
-			DiyFp[] inTenMk = new DiyFp[1];
-			int[] inMk = new int[1];
+			DiyFp[] inTenMk = scratch.tenMk;
+			int[] inMk = scratch.mk;
 			int tenMkMinimalBinaryExponent =
 				MINIMAL_TARGET_EXPONENT - (w.exponent() + DiyFp.SIGNIFICAND_SIZE);
 			int tenMkMaximalBinaryExponent =
@@ -281,10 +305,10 @@ final class FastDtoa {
 		// return together with a kappa such that scaledW ~= buffer * 10^kappa. (It
 		// will not always be exactly the same since digitGenCounted only produces a
 		// limited number of digits.)
-		int[] inKappa = new int[1];
+		int[] inKappa = scratch.kappa;
 		boolean result = digitGenCounted(scaledW, requestedDigits,
-			buf, inKappa);
-		decimalExponent[0] = -mk + inKappa[0];
+			buf, scratch);
+		scratch.decimalExponent[0] = -mk + inKappa[0];
 		return result;
 	}
 
@@ -309,15 +333,18 @@ final class FastDtoa {
 		assert v > 0.0;
 		assert !Doubles.isSpecial(v);
 
-		boolean result;
-		int[] decimalExponent = new int[1]; // initialized to 0
-		result = grisu3Counted(v, requestedDigits, buf, decimalExponent);
-		if (result) {
-			buf.setPointPosition(buf.length() + decimalExponent[0]);
-		} else {
-			buf.reset();
+		Scratch scratch = borrowScratch();
+		try {
+			boolean result = grisu3Counted(v, requestedDigits, buf, scratch);
+			if (result) {
+				buf.setPointPosition(buf.length() + scratch.decimalExponent[0]);
+			} else {
+				buf.reset();
+			}
+			return result;
+		} finally {
+			releaseScratch(scratch);
 		}
-		return result;
 	}
 
 }

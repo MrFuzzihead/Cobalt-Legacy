@@ -26,6 +26,8 @@ package org.squiddev.cobalt;
 
 import cc.tweaked.cobalt.internal.doubles.DoubleToStringConverter;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * Extension of {@link LuaNumber} which can hold a Java double as its value.
  * <p>
@@ -81,6 +83,18 @@ public final class LuaDouble extends LuaNumber {
 	private static final LuaString STR_NEGINF = ValueFactory.valueOf(JSTR_NEGINF);
 
 	/**
+	 * Scratch storage for auto-formatting finite doubles. Large enough for precision 17 output, including sign,
+	 * decimal point, exponent and exponent sign.
+	 */
+	private static final int FORMAT_BUFFER_SIZE = 64;
+	private static final ThreadLocal<FormatScratch> FORMAT_SCRATCH = ThreadLocal.withInitial(FormatScratch::new);
+
+	private static final class FormatScratch {
+		final byte[] bytes = new byte[FORMAT_BUFFER_SIZE];
+		boolean inUse;
+	}
+
+	/**
 	 * The value being held by this instance.
 	 */
 	private final double v;
@@ -123,26 +137,46 @@ public final class LuaDouble extends LuaNumber {
 		return o instanceof LuaDouble && ((LuaDouble) o).v == v;
 	}
 
-	private LuaString toLuaStringPrecision(int precision) {
-		var buffer = new Buffer(16);
-		DoubleToStringConverter.toPrecision(v, precision, DoubleToStringConverter.FormatOptions.DEFAULT, buffer);
-		return buffer.toLuaString();
+	private static LuaString toLuaString(byte[] bytes, int length) {
+		byte[] copy = new byte[length];
+		System.arraycopy(bytes, 0, copy, 0, length);
+		return LuaString.valueOf(copy, 0, length);
+	}
+
+	private static double parseFormatted(byte[] bytes, int length) {
+		try {
+			// Formatted doubles are ASCII, so ISO-8859-1 maps bytes to the same characters as LuaString.toString.
+			return Double.parseDouble(new String(bytes, 0, length, StandardCharsets.ISO_8859_1));
+		} catch (NumberFormatException e) {
+			return Double.NaN;
+		}
 	}
 
 	private LuaString toLuaStringAuto() {
-		var resultLow = toLuaStringPrecision(15);
-
-		// FIXME: While this matches Lua 5.5's implementation, it's horrible and inefficient. We should
-		//  be able to change DoubleConversion to handle this in the formatting code.
-		double valueLow;
-		try {
-			valueLow = Double.valueOf(resultLow.toString());
-		} catch (NumberFormatException e) {
-			valueLow = Double.NaN;
+		FormatScratch scratch = FORMAT_SCRATCH.get();
+		boolean borrowed = false;
+		if (!scratch.inUse) {
+			scratch.inUse = true;
+			borrowed = true;
+		} else {
+			// Re-entrant formatting should never happen, but fall back to fresh storage rather than sharing scratch.
+			scratch = new FormatScratch();
 		}
-		if (valueLow == v) return resultLow;
 
-		return toLuaStringPrecision(17);
+		try {
+			int length = DoubleToStringConverter.toPrecisionBytes(
+				v, 15, DoubleToStringConverter.FormatOptions.DEFAULT, scratch.bytes
+			);
+			double valueLow = parseFormatted(scratch.bytes, length);
+			if (valueLow == v) return toLuaString(scratch.bytes, length);
+
+			length = DoubleToStringConverter.toPrecisionBytes(
+				v, 17, DoubleToStringConverter.FormatOptions.DEFAULT, scratch.bytes
+			);
+			return toLuaString(scratch.bytes, length);
+		} finally {
+			if (borrowed) scratch.inUse = false;
+		}
 	}
 
 	@Override
