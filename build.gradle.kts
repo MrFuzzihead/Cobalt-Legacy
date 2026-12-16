@@ -10,7 +10,7 @@ plugins {
 group = "cc.tweaked"
 version = providers.environmentVariable("VERSION").filter { it.isNotBlank() }
 	.orElse(providers.gradleProperty("cobaltVersion").filter { it.isNotBlank() })
-	.orElse("0.9.9")
+	.orElse("0.9.10")
 	.get()
 
 java {

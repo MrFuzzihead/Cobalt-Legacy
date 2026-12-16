@@ -16,7 +16,7 @@ on:
       cobalt_version:
         description: "Local Cobalt version to publish to Maven Local (never published remotely)"
         required: false
-        default: 0.9.9-local
+        default: 0.9.10-local
         type: string
 
 permissions:

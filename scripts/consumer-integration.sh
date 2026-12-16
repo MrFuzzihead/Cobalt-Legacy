@@ -2,14 +2,14 @@
 # Build Computercraft-Legacy against a locally published Cobalt-Legacy snapshot.
 #
 # Publish Cobalt-Legacy to Maven Local first (from the Cobalt checkout):
-#   ./gradlew publishToMavenLocal -x test -x check -PcobaltVersion=0.9.9-local --no-daemon
+#   ./gradlew publishToMavenLocal -x test -x check -PcobaltVersion=0.9.10-local --no-daemon
 #
 # Usage:
 #   scripts/consumer-integration.sh <consumer-repo> <cobalt-version> [gradle-task ...]
 #
 # Examples:
-#   scripts/consumer-integration.sh ../Computercraft-Legacy 0.9.9-local
-#   scripts/consumer-integration.sh ../Computercraft-Legacy 0.9.9-local assemble
+#   scripts/consumer-integration.sh ../Computercraft-Legacy 0.9.10-local
+#   scripts/consumer-integration.sh ../Computercraft-Legacy 0.9.10-local assemble
 #
 # Default tasks are `compileJava compileTestJava`, which compile both the mod and its
 # tests against the local Cobalt snapshot without running the full game build.

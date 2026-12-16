@@ -89,12 +89,12 @@ The project version is resolved in this order:
 
 1. The `VERSION` environment variable, if set and non-blank.
 2. The `-PcobaltVersion` Gradle property, if set and non-blank.
-3. The fallback version `0.9.9`.
+3. The fallback version `0.9.10`.
 
 For example:
 
 ```bash
-./gradlew assemble -PcobaltVersion=0.9.9 --no-daemon
+./gradlew assemble -PcobaltVersion=0.9.10 --no-daemon
 ```
 
 ## Benchmarks
