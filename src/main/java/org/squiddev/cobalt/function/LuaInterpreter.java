@@ -461,6 +461,17 @@ final class LuaInterpreter {
 					}
 
 					case OP_FORLOOP: { // A sBx: R(A)+=R(A+2): if R(A) <?= R(A+1) then { pc+=sBx: R(A+3)=R(A) }
+						LuaValue valueSlot = stack[a], limitSlot = stack[a + 1], stepSlot = stack[a + 2];
+						if (valueSlot instanceof LuaInteger valueInt && limitSlot instanceof LuaInteger limitInt && stepSlot instanceof LuaInteger stepInt) {
+							int value = valueInt.intValue(), limit = limitInt.intValue(), step = stepInt.intValue();
+							long idx = (long) value + step;
+							if (step > 0 ? idx <= limit : limit <= idx) {
+								stack[a + 3] = stack[a] = LuaInteger.valueOf(idx);
+								pc += GETARG_sBx(i);
+							}
+							break;
+						}
+
 						double limit = stack[a + 1].checkDouble();
 						double step = stack[a + 2].checkDouble();
 						double value = stack[a].checkDouble();

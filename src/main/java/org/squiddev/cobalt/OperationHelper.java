@@ -45,6 +45,10 @@ public final class OperationHelper {
 
 	//region Binary
 	public static LuaValue add(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
+		if (left instanceof LuaInteger l && right instanceof LuaInteger r) {
+			return valueOf((long) l.intValue() + r.intValue());
+		}
+
 		double dLeft, dRight;
 		if (checkNumber(left, dLeft = left.toDouble()) && checkNumber(right, dRight = right.toDouble())) {
 			return valueOf(dLeft + dRight);
@@ -54,6 +58,10 @@ public final class OperationHelper {
 	}
 
 	public static LuaValue sub(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
+		if (left instanceof LuaInteger l && right instanceof LuaInteger r) {
+			return valueOf((long) l.intValue() - r.intValue());
+		}
+
 		double dLeft, dRight;
 		if (checkNumber(left, dLeft = left.toDouble()) && checkNumber(right, dRight = right.toDouble())) {
 			return valueOf(dLeft - dRight);
