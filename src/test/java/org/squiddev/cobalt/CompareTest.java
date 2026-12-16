@@ -24,13 +24,18 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.squiddev.cobalt.compiler.LuaBytecodeFormat;
 
+import java.util.Locale;
+
 
 public class CompareTest {
+	private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
 	/**
 	 * Test argument type check errors
 	 * <p>
@@ -60,6 +65,12 @@ public class CompareTest {
 		"string_pack",
 	})
 	public void libs(String name) throws Exception {
+		// os.rename/os.remove behavior and error reporting are OS-specific; the golden snapshot was
+		// generated for POSIX semantics. Skip only this snapshot on Windows.
+		if (name.equals("oslib")) {
+			Assumptions.assumeFalse(IS_WINDOWS, "oslib snapshot has POSIX rename/remove semantics");
+		}
+
 		ScriptHelper helpers = new ScriptHelper("/compare/");
 		helpers.setup(x -> x.bytecodeFormat(LuaBytecodeFormat.instance()));
 		helpers.runComparisonTest(name);

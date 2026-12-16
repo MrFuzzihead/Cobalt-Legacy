@@ -105,16 +105,20 @@ public class CompilerUnitTests {
 
 		// Compile source file
 		Prototype sourcePrototype = LuaC.compile(state, CompilerUnitTests.class.getResourceAsStream(dir + file + ".lua"), "@" + file + ".lua");
-		String sourceBytecode = dumpState(sourcePrototype);
+		String sourceBytecode = normalizeNewlines(dumpState(sourcePrototype));
 
 		// Load expected value from jar
 		var expectedFile = Paths.get("src/test/resources" + dir + file + ".lc");
-		String expectedBytecode = Files.readString(expectedFile);
+		String expectedBytecode = normalizeNewlines(Files.readString(expectedFile));
 
 		if (Boolean.getBoolean("cobalt.update") && !expectedBytecode.equals(sourceBytecode)) {
 			Files.writeString(expectedFile, sourceBytecode);
 		}
 		assertEquals(expectedBytecode, sourceBytecode);
+	}
+
+	private static String normalizeNewlines(String value) {
+		return value.replace("\r\n", "\n").replace('\r', '\n');
 	}
 
 	private static String dumpState(Prototype p) {

@@ -1,12 +1,17 @@
 import org.gradle.kotlin.dsl.support.uppercaseFirstChar
+import java.time.Duration
 
 plugins {
 	java
+	jacoco
 	`maven-publish`
 }
 
 group = "cc.tweaked"
-version = "0.9.9"
+version = providers.environmentVariable("VERSION").filter { it.isNotBlank() }
+	.orElse(providers.gradleProperty("cobaltVersion").filter { it.isNotBlank() })
+	.orElse("0.9.9")
+	.get()
 
 java {
 	toolchain {
@@ -14,6 +19,10 @@ java {
 	}
 
 	withSourcesJar()
+}
+
+jacoco {
+	toolVersion = "0.8.16"
 }
 
 repositories {
@@ -173,9 +182,71 @@ tasks.withType(JavaCompile::class) {
 
 tasks.test {
 	useJUnitPlatform()
+	maxHeapSize = "1g"
+	timeout.set(Duration.ofMinutes(15))
+	maxParallelForks = 1
 	testLogging {
 		events("skipped", "failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+		showStackTraces = true
+		showCauses = true
 	}
+	finalizedBy(tasks.jacocoTestReport)
+}
+
+val jacocoXml = layout.buildDirectory.file("reports/jacoco/test/jacocoTestReport.xml")
+
+tasks.jacocoTestReport {
+	dependsOn(tasks.test)
+	reports {
+		xml.required.set(true)
+		html.required.set(true)
+	}
+}
+
+val verifyCoverageReported by tasks.registering {
+	group = LifecycleBasePlugin.VERIFICATION_GROUP
+	description = "Fails unless the JaCoCo report contains covered lines."
+	dependsOn(tasks.jacocoTestReport)
+
+	val report = jacocoXml
+	doLast {
+		val file = report.get().asFile
+		check(file.isFile) { "JaCoCo XML report missing at ${file.absolutePath}" }
+		val lineCounter = Regex("""<counter type="LINE" missed="\d+" covered="(\d+)"/>""")
+			.findAll(file.readText())
+			.lastOrNull()
+			?: error("JaCoCo XML report contains no LINE counter")
+		val covered = lineCounter.groupValues[1].toInt()
+		check(covered > 0) {
+			"JaCoCo reported 0 covered lines; the execution data and class files may not match " +
+				"(expected report from build/classes/java/main)."
+		}
+	}
+}
+
+tasks.jacocoTestCoverageVerification {
+	dependsOn(tasks.test)
+	violationRules {
+		rule {
+			// Baseline measured after the Windows portability fixes: LINE 7122/7442 (95.7%),
+			// BRANCH 4268/5262 (81.1%). Keep a small regression margin below that floor.
+			limit {
+				counter = "LINE"
+				value = "COVEREDRATIO"
+				minimum = "0.94".toBigDecimal()
+			}
+			limit {
+				counter = "BRANCH"
+				value = "COVEREDRATIO"
+				minimum = "0.79".toBigDecimal()
+			}
+		}
+	}
+}
+
+tasks.check {
+	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported)
 }
 
 val benchmark by tasks.registering(JavaExec::class) {

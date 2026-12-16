@@ -1,0 +1,8 @@
+# Normalize text files to LF in the repository and in checkouts, including Windows.
+* text=auto eol=lf
+
+# Windows batch files are safest with CRLF.
+*.bat text eol=crlf
+
+# Binary artifacts and archives.
+*.jar binary
