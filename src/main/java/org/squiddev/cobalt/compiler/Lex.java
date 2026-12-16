@@ -6,11 +6,6 @@ import cc.tweaked.cobalt.internal.unwind.AutoUnwind;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.lib.Utf8Lib;
 
-import java.nio.ByteBuffer;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * A Lexer for Lua code.
  * <p>
@@ -48,23 +43,116 @@ final class Lex {
 	};
 
 	private final static int FIRST_RESERVED = TK_AND;
-	private final static int NUM_RESERVED = TK_WHILE + 1 - FIRST_RESERVED;
 
-	private final static Map<ByteBuffer, Integer> RESERVED;
+	/**
+	 * The maximum size of the token buffer. We use the largest array size supported by the JVM here.
+	 */
+	private static final int MAX_BUFFER_SIZE = Integer.MAX_VALUE - 8;
 
-	static {
-		Map<ByteBuffer, Integer> reserved = new HashMap<>();
-		for (int i = 0; i < NUM_RESERVED; i++) {
-			// We skip GOTO and inject it later on when parsing statements.
-			if (FIRST_RESERVED + i == TK_GOTO) continue;
-
-			reserved.put(ValueFactory.valueOf(tokenNames[i]).toBuffer(), FIRST_RESERVED + i);
+	private static boolean matches(byte[] bytes, int offset, String word) {
+		for (int i = 0; i < word.length(); i++) {
+			if (bytes[offset + i] != (byte) word.charAt(i)) return false;
 		}
-		RESERVED = Collections.unmodifiableMap(reserved);
+		return true;
+	}
+
+	private static boolean matches(LuaString name, String word) {
+		for (int i = 0; i < word.length(); i++) {
+			if (name.charAt(i) != word.charAt(i)) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Look up a reserved word in the given byte slice.
+	 * <p>
+	 * Goto is excluded, as it is lexed as a name and handled contextually by the parser.
+	 *
+	 * @param bytes  The bytes to inspect.
+	 * @param offset The offset into {@code bytes}.
+	 * @param len    The length of the token.
+	 * @return The reserved token index, or 0 if this is not a reserved word.
+	 */
+	private static int reservedToken(byte[] bytes, int offset, int len) {
+		switch (len) {
+			case 2:
+				if (matches(bytes, offset, "do")) return TK_DO;
+				if (matches(bytes, offset, "if")) return TK_IF;
+				if (matches(bytes, offset, "in")) return TK_IN;
+				if (matches(bytes, offset, "or")) return TK_OR;
+				return 0;
+			case 3:
+				if (matches(bytes, offset, "and")) return TK_AND;
+				if (matches(bytes, offset, "end")) return TK_END;
+				if (matches(bytes, offset, "for")) return TK_FOR;
+				if (matches(bytes, offset, "nil")) return TK_NIL;
+				if (matches(bytes, offset, "not")) return TK_NOT;
+				return 0;
+			case 4:
+				if (matches(bytes, offset, "else")) return TK_ELSE;
+				if (matches(bytes, offset, "then")) return TK_THEN;
+				if (matches(bytes, offset, "true")) return TK_TRUE;
+				return 0;
+			case 5:
+				if (matches(bytes, offset, "break")) return TK_BREAK;
+				if (matches(bytes, offset, "false")) return TK_FALSE;
+				if (matches(bytes, offset, "local")) return TK_LOCAL;
+				if (matches(bytes, offset, "until")) return TK_UNTIL;
+				if (matches(bytes, offset, "while")) return TK_WHILE;
+				return 0;
+			case 6:
+				if (matches(bytes, offset, "elseif")) return TK_ELSEIF;
+				if (matches(bytes, offset, "repeat")) return TK_REPEAT;
+				if (matches(bytes, offset, "return")) return TK_RETURN;
+				return 0;
+			case 8:
+				return matches(bytes, offset, "function") ? TK_FUNCTION : 0;
+			default:
+				return 0;
+		}
+	}
+
+	private static int reservedToken(LuaString name) {
+		switch (name.length()) {
+			case 2:
+				if (matches(name, "do")) return TK_DO;
+				if (matches(name, "if")) return TK_IF;
+				if (matches(name, "in")) return TK_IN;
+				if (matches(name, "or")) return TK_OR;
+				return 0;
+			case 3:
+				if (matches(name, "and")) return TK_AND;
+				if (matches(name, "end")) return TK_END;
+				if (matches(name, "for")) return TK_FOR;
+				if (matches(name, "nil")) return TK_NIL;
+				if (matches(name, "not")) return TK_NOT;
+				return 0;
+			case 4:
+				if (matches(name, "else")) return TK_ELSE;
+				if (matches(name, "then")) return TK_THEN;
+				if (matches(name, "true")) return TK_TRUE;
+				return 0;
+			case 5:
+				if (matches(name, "break")) return TK_BREAK;
+				if (matches(name, "false")) return TK_FALSE;
+				if (matches(name, "local")) return TK_LOCAL;
+				if (matches(name, "until")) return TK_UNTIL;
+				if (matches(name, "while")) return TK_WHILE;
+				return 0;
+			case 6:
+				if (matches(name, "elseif")) return TK_ELSEIF;
+				if (matches(name, "repeat")) return TK_REPEAT;
+				if (matches(name, "return")) return TK_RETURN;
+				return 0;
+			case 8:
+				return matches(name, "function") ? TK_FUNCTION : 0;
+			default:
+				return 0;
+		}
 	}
 
 	static boolean isReserved(LuaString name) {
-		return RESERVED.containsKey(name.toBuffer());
+		return reservedToken(name) != 0;
 	}
 
 	static class Token {
@@ -128,7 +216,7 @@ final class Lex {
 
 	private long lastPosition = 1 | 1L << POSITION_SHIFT;
 
-	private final HashMap<ByteBuffer, LuaString> strings = new HashMap<>();
+	private final StringInterner strings = new StringInterner();
 
 	final Token token = new Token();
 	private final Token lookahead = new Token();
@@ -151,8 +239,23 @@ final class Lex {
 		columnNumber++;
 	}
 
+	private void ensureBufferCapacity(int required) {
+		if (required <= buff.length) return;
+		if (required > MAX_BUFFER_SIZE) throw new OutOfMemoryError("token buffer too large");
+
+		int newLength;
+		if (buff.length > (MAX_BUFFER_SIZE - 1) / 2) {
+			newLength = MAX_BUFFER_SIZE;
+		} else {
+			newLength = buff.length * 2 + 1;
+		}
+		if (newLength < required) newLength = required;
+		buff = LuaC.realloc(buff, newLength);
+	}
+
 	private void save(int toSave) {
-		if (buff == null || bufferSize + 1 > buff.length) buff = LuaC.realloc(buff, bufferSize * 2 + 1);
+		if (buff == null) buff = new byte[32];
+		if (bufferSize + 1 > buff.length) ensureBufferCapacity(bufferSize + 1);
 		buff[bufferSize++] = (byte) toSave;
 	}
 
@@ -211,24 +314,125 @@ final class Lex {
 	 * @return The created or interned string.
 	 */
 	LuaString newString(byte[] bytes, int offset, int len) {
-		LuaString interned = strings.get(ByteBuffer.wrap(bytes, offset, len));
-		if (interned == null) {
-			// must copy bytes, since bytes could be from reusable buffer
-			byte[] slice = new byte[len];
-			System.arraycopy(bytes, offset, slice, 0, len);
-			strings.put(ByteBuffer.wrap(slice), interned = LuaString.valueOf(slice));
-		}
-		return interned;
+		return strings.intern(bytes, offset, len);
 	}
 
 	LuaString newString(String value) {
-		byte[] contents = new byte[value.length()];
-		LuaString.encode(value, contents, 0);
-		var buffer = ByteBuffer.wrap(contents);
+		return strings.intern(value);
+	}
 
-		LuaString interned = strings.get(buffer);
-		if (interned == null) strings.put(buffer, interned = LuaString.valueOf(contents));
-		return interned;
+	/**
+	 * A small, per-lexer string interner. This avoids allocating a {@link ByteBuffer} (and copying token bytes on a hit)
+	 * while preserving the identity comparison semantics relied upon by the parser.
+	 */
+	private static final class StringInterner {
+		private static final int INITIAL_CAPACITY = 16;
+
+		private Entry[] table = new Entry[INITIAL_CAPACITY];
+		private int size;
+		private int threshold = INITIAL_CAPACITY - (INITIAL_CAPACITY >> 2);
+
+		private static final class Entry {
+			final byte[] key;
+			final LuaString value;
+			final int hash;
+
+			Entry(byte[] key, LuaString value, int hash) {
+				this.key = key;
+				this.value = value;
+				this.hash = hash;
+			}
+		}
+
+		private static int hash(byte[] bytes, int offset, int len) {
+			int hash = len;
+			for (int i = 0; i < len; i++) hash = 31 * hash + (bytes[offset + i] & 0xFF);
+			return hash ^ (hash >>> 16);
+		}
+
+		private static int hash(String value) {
+			int hash = value.length();
+			for (int i = 0; i < value.length(); i++) {
+				char c = value.charAt(i);
+				hash = 31 * hash + (c < 256 ? c : '?');
+			}
+			return hash ^ (hash >>> 16);
+		}
+
+		private static boolean equals(byte[] key, byte[] bytes, int offset, int len) {
+			if (key.length != len) return false;
+			for (int i = 0; i < len; i++) {
+				if (key[i] != bytes[offset + i]) return false;
+			}
+			return true;
+		}
+
+		private static boolean equals(byte[] key, String value) {
+			if (key.length != value.length()) return false;
+			for (int i = 0; i < key.length; i++) {
+				char c = value.charAt(i);
+				if (key[i] != (byte) (c < 256 ? c : '?')) return false;
+			}
+			return true;
+		}
+
+		private void insert(int index, byte[] key, LuaString value, int hash) {
+			table[index] = new Entry(key, value, hash);
+			if (++size > threshold) resize();
+		}
+
+		private void resize() {
+			Entry[] old = table;
+			if (old.length > (Integer.MAX_VALUE - 8) / 2) throw new OutOfMemoryError("too many interned strings");
+			int capacity = old.length << 1;
+			Entry[] next = new Entry[capacity];
+			int mask = capacity - 1;
+			for (Entry entry : old) {
+				if (entry == null) continue;
+				int index = entry.hash & mask;
+				while (next[index] != null) index = (index + 1) & mask;
+				next[index] = entry;
+			}
+			table = next;
+			threshold = capacity - (capacity >> 2);
+		}
+
+		LuaString intern(byte[] bytes, int offset, int len) {
+			int hash = hash(bytes, offset, len);
+			int mask = table.length - 1;
+			int index = hash & mask;
+			while (true) {
+				Entry entry = table[index];
+				if (entry == null) {
+					// Must copy bytes, since bytes could be from a reusable buffer.
+					byte[] key = new byte[len];
+					System.arraycopy(bytes, offset, key, 0, len);
+					LuaString value = LuaString.valueOf(key);
+					insert(index, key, value, hash);
+					return value;
+				}
+				if (entry.hash == hash && equals(entry.key, bytes, offset, len)) return entry.value;
+				index = (index + 1) & mask;
+			}
+		}
+
+		LuaString intern(String value) {
+			int hash = hash(value);
+			int mask = table.length - 1;
+			int index = hash & mask;
+			while (true) {
+				Entry entry = table[index];
+				if (entry == null) {
+					byte[] key = new byte[value.length()];
+					LuaString.encode(value, key, 0);
+					LuaString interned = LuaString.valueOf(key);
+					insert(index, key, interned, hash);
+					return interned;
+				}
+				if (entry.hash == hash && equals(entry.key, value)) return entry.value;
+				index = (index + 1) & mask;
+			}
+		}
 	}
 
 	/**
@@ -585,9 +789,9 @@ final class Lex {
 						do {
 							saveAndNext();
 						} while (CharProperties.isAlphaNum(current) || current == '_');
-						Integer reservedIdx = RESERVED.get(ByteBuffer.wrap(buff, 0, bufferSize));
-						if (reservedIdx != null) {
-							return reservedIdx;
+						int reserved = reservedToken(buff, 0, bufferSize);
+						if (reserved != 0) {
+							return reserved;
 						} else {
 							token.value = newString(buff, 0, bufferSize);
 							return TK_NAME;
