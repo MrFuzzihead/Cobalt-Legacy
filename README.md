@@ -85,16 +85,32 @@ The `javadoc` task builds with no warnings.
 
 ### Version selection
 
-The project version is resolved in this order:
+The project version is derived from Git history (following GTNH's Git-versioning approach) rather than stored in a
+`VERSION` file. Leading `v` prefixes on version tags are stripped so a tag such as `v0.9.10` produces the clean
+artifact version `0.9.10`.
 
-1. The `VERSION` environment variable, if set and non-blank.
-2. The `-PcobaltVersion` Gradle property, if set and non-blank.
-3. The fallback version `0.9.10`.
+Resolution order:
+
+1. The `VERSION` environment variable, if set and non-blank (used by JitPack/tag overrides; a leading `v` before a
+   digit is stripped).
+2. The `-PcobaltVersion` Gradle property, if set and non-blank (also strips a leading `v` before a digit).
+3. `git describe --tags --always --first-parent --long --abbrev=10 HEAD`:
+   - exact clean tag `v0.9.10` -> `0.9.10`;
+   - commits after a tag on branch `main` -> `0.9.10-main.<distance>+<hash>`;
+   - dirty working tree -> `-dirty` suffix;
+   - dirty exact tag -> `0.9.10-<branch>+<hash>-dirty`;
+   - no reachable tags -> `0.0.0-<branch>+<hash>`;
+   - if Git is unavailable -> `0.0.0`.
+
+JitPack and GitHub workflows use full-history checkouts (`fetch-depth: 0`) so tags and commit distance are
+available.
 
 For example:
 
 ```bash
-./gradlew assemble -PcobaltVersion=0.9.10 --no-daemon
+./gradlew assemble --no-daemon                          # version from Git describe
+./gradlew assemble -PcobaltVersion=0.9.10 --no-daemon  # explicit clean override
+VERSION=v0.9.10 ./gradlew assemble --no-daemon          # leading v stripped
 ```
 
 ## Benchmarks
@@ -146,13 +162,14 @@ documented residuals.
 ### Via JitPack
 
 The repository contains a `jitpack.yml` that selects OpenJDK 17 and publishes to Maven Local with tests and checks
-skipped:
+skipped. Version derivation stays in `build.gradle.kts` (JitPack's `VERSION` environment value is normalized by
+stripping a leading `v`), so no explicit `-PcobaltVersion` is passed in `jitpack.yml`:
 
 ```bash
-./gradlew publishToMavenLocal -x test -x check -PcobaltVersion="${VERSION:-...}" --no-daemon
+./gradlew publishToMavenLocal -x test -x check --no-daemon
 ```
 
-The intended JitPack coordinate is:
+The intended JitPack coordinate for a release tagged `v0.9.10` is the clean artifact version `0.9.10`:
 
 ```groovy
 repositories {
@@ -160,19 +177,21 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.MrFuzzihead:Cobalt-Legacy:<tag>")
+    implementation("com.github.MrFuzzihead:Cobalt-Legacy:0.9.10")
 }
 ```
 
-Replace `<tag>` with a published fork release tag. **A stable JitPack version requires a fork release tag that has
-actually been built by JitPack; no fork release tag has been verified on JitPack yet.** Branches and commit hashes can
-be resolved by JitPack as snapshots, but they are not stable releases.
+Replace `0.9.10` with the clean version published by the fork release tag (tag `v0.9.10` gives artifact version
+`0.9.10`). **A stable JitPack version requires a fork release tag that has actually been built by JitPack; no fork
+release tag has been verified on JitPack yet.** JitPack's UI may list the tag as `v0.9.10` even though the Maven
+artifact version is `0.9.10`; check the first tag build log. Branches and commit hashes can be resolved by JitPack as
+snapshots, but they are not stable releases.
 
 Because this is a multi-project build (the root project includes the `build-tools` subproject), JitPack may publish
 the root module under the subproject-qualified coordinate:
 
 ```groovy
-implementation("com.github.MrFuzzihead.Cobalt-Legacy:cobalt:<tag>")
+implementation("com.github.MrFuzzihead.Cobalt-Legacy:cobalt:0.9.10")
 ```
 
 What is verified in this repository: `jitpack.yml` exists, local publication produces the main/sources/Javadoc
@@ -186,7 +205,7 @@ The sibling Computercraft-Legacy project currently consumes upstream Cobalt as
 `shadowImplementation("cc.tweaked:cobalt:0.9.9")` from `https://maven.squiddev.cc`. To switch to this fork:
 
 1. Add the JitPack repository (`https://jitpack.io`) to CC-Legacy's repositories.
-2. Replace the dependency with the fork's JitPack coordinate (or the verified `...:cobalt:<tag>` variant above).
+2. Replace the dependency with the fork's JitPack coordinate (or the verified `...:cobalt:<version>` variant above).
 3. Keep CC-Legacy's shadow relocation and JvmDowngrader configuration: Cobalt's classes are Java 17 bytecode and are
    downgraded as part of the shadowed mod jar. Do not expect a direct Java 8 Cobalt artifact.
 
@@ -200,7 +219,7 @@ verification gate.
 ```
 
 This publishes the fork's main, sources, and Javadoc artifacts under the local Maven coordinates
-`cc.tweaked:cobalt:<version>`, where `<version>` follows the version selection order above. Publishing to the
+`cc.tweaked:cobalt:<version>`, where `<version>` is the clean version derived by the version selection order above (for example `0.9.10` for tag `v0.9.10`). Publishing to the
 upstream SquidDev repository (`https://maven.squiddev.cc`) is disabled by default because it requires upstream
 credentials. Passing `-PpublishSquidDev` enables that repository for compatibility, but fork releases should use
 JitPack or a local/other repository instead.

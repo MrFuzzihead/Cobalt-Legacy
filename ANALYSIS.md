@@ -648,3 +648,26 @@ Every candidate was checked against the current tree before implementation.
 - Differential conformance remains diagnostic only and is expected to report differences against system Lua versions; selected Lua 5.3 fixtures exclude unsupported syntax/harness files rather than patching Cobalt semantics.
 - Consumer integration is compile-only/manual and depends on the public Computercraft-Legacy `main` layout; full consumer tests/game runtime remain outside this repository.
 - Local system Lua interpreters are not installed on this Windows machine, so the differential script's actual interpreter results remain a CI/manual diagnostic rather than locally verified conformance results.
+
+
+---
+
+## 17. Implementation notes: Git-describe versioning
+
+**Branch:** `chore/git-describe-versioning` (created from `main` after PR #2). This changes version metadata only; no runtime behavior changes.
+
+### Changes
+
+- `build.gradle.kts` now derives the version without a `VERSION` file:
+  - `VERSION` environment variable (normalized by stripping a leading `v` before a digit), then `-PcobaltVersion` (same normalization), then Git history.
+  - Git fallback uses `git describe --tags --always --first-parent --long --abbrev=10 HEAD` plus branch/status detection, formatted similarly to GTNH's `GitVersionModule`: exact clean tag `v0.9.10` -> `0.9.10`; commits after tag `0.9.10-<branch>.<distance>+<hash>`; dirty worktree `-dirty` suffix; dirty exact tag `0.9.10-<branch>+<hash>-dirty`; no tags -> `0.0.0-<branch>+<hash>`; Git unavailable -> `0.0.0`.
+  - GitHub `GITHUB_HEAD_REF`/`GITHUB_REF_NAME` and JitPack `GIT_BRANCH` provide branch fallbacks on detached checkouts; branch names are sanitized to `[A-Za-z0-9-]`.
+  - Git commands run through Gradle `providers.exec`, and configuration-cache behavior was verified: clean runs reuse the cache, while dirty/tagged state changes invalidate/recompute the version.
+- `jitpack.yml` no longer passes the raw tag/`VERSION` through `-PcobaltVersion`; it invokes `publishToMavenLocal -x test -x check`, letting the build normalize `VERSION`/derive the clean version.
+- GitHub workflows use full-history checkouts (`fetch-depth: 0`) for Git-derived versions: `main-ci.yml` and `benchmarks.yml`; `consumer-integration.yml` also uses full history for the Cobalt and Computercraft-Legacy checkouts (the latter's GTNH Git-version plugin requires tags). `main-ci.yml` no longer injects the raw tag name as `VERSION`.
+- README documents the Git-describe/GTNH-style resolution, clean tag behavior, snapshots/dirty format, and clean JitPack coordinates (`v0.9.10` tag -> `0.9.10` artifact).
+
+### Verification
+
+- Version checks: clean branch -> `0.9.5-git.<distance>+<hash>` (detached fallback) / branch-aware with branch present; local dirty -> `-dirty`; temporary exact tag `v0.9.10` -> `0.9.10`; tag dirty -> `0.9.10-<branch>+<hash>-dirty`; commit after tag -> `0.9.10-<branch>.1+<hash>` (plus `-dirty` when dirty); `VERSION=v0.9.10` and `-PcobaltVersion=v0.9.12` normalize to `0.9.10`/`0.9.12`.
+- Configuration-cache test in an isolated worktree confirmed dirty-state changes trigger version recomputation and repeated clean builds reuse the cache.

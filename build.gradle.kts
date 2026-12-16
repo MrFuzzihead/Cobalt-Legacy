@@ -7,10 +7,52 @@ plugins {
 	`maven-publish`
 }
 
+fun normalizeVersion(value: String): String = value.trim().replaceFirst(Regex("^v(?=\\d)"), "")
+
+fun gitOutput(vararg args: String): String? {
+	val output = providers.exec {
+		commandLine("git", *args)
+		workingDir = rootDir
+		isIgnoreExitValue = true
+	}
+	if (output.result.get().exitValue != 0) return null
+	return output.standardOutput.asText.get().trim().takeIf { it.isNotEmpty() }
+}
+
+fun gitDescribeVersion(): String? {
+	val described = gitOutput("describe", "--tags", "--always", "--first-parent", "--long", "--abbrev=10", "HEAD")
+		?: return null
+	val dirty = !gitOutput("status", "--porcelain").isNullOrEmpty()
+	val branch = gitOutput("branch", "--show-current")?.takeIf { it.isNotEmpty() }
+		?: listOfNotNull(
+			System.getenv("GITHUB_HEAD_REF"),
+			System.getenv("GITHUB_REF_NAME"),
+			System.getenv("GIT_BRANCH"),
+		).firstOrNull { it.isNotBlank() }?.removePrefix("origin/")
+		?: "git"
+	val safeBranch = branch.replace(Regex("[^A-Za-z0-9-]+"), "-").ifBlank { "git" }
+
+	val match = Regex("^(.*)-(\\d+)-g([0-9a-fA-F]+)$").matchEntire(described)
+	if (match != null) {
+		val tag = normalizeVersion(match.groupValues[1])
+		val distance = match.groupValues[2].toIntOrNull() ?: return null
+		val hash = match.groupValues[3]
+		return when {
+			distance == 0 && !dirty -> tag
+			distance == 0 -> "$tag-$safeBranch+$hash-dirty"
+			else -> "$tag-$safeBranch.$distance+$hash${if (dirty) "-dirty" else ""}"
+		}
+	}
+
+	// No reachable tags: --always --long yields an abbreviated commit hash.
+	val hash = normalizeVersion(described)
+	return "0.0.0-$safeBranch+$hash${if (dirty) "-dirty" else ""}"
+}
+
 group = "cc.tweaked"
-version = providers.environmentVariable("VERSION").filter { it.isNotBlank() }
-	.orElse(providers.gradleProperty("cobaltVersion").filter { it.isNotBlank() })
-	.orElse("0.9.10")
+version = providers.environmentVariable("VERSION").filter { it.isNotBlank() }.map(::normalizeVersion)
+	.orElse(providers.gradleProperty("cobaltVersion").filter { it.isNotBlank() }.map(::normalizeVersion))
+	.orElse(providers.provider { gitDescribeVersion() ?: "0.0.0" })
 	.get()
 
 java {
