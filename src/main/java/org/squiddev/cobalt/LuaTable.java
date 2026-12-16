@@ -74,6 +74,8 @@ import static org.squiddev.cobalt.ValueFactory.*;
 public final class LuaTable extends LuaValue {
 	private static final Object[] EMPTY_ARRAY = new Object[0];
 	private static final int[] EMPTY_NEXT = new int[0];
+	private static final CachedMetamethod[] CACHED_METAMETHODS = CachedMetamethod.values();
+	private static final ThreadLocal<int[]> REHASH_SCRATCH = ThreadLocal.withInitial(() -> new int[32]);
 
 	private Object[] array = EMPTY_ARRAY;
 
@@ -181,7 +183,14 @@ public final class LuaTable extends LuaValue {
 	 * @param count The number of values to move.
 	 */
 	public void move(int from, int to, int count) {
-		// TODO: Use System.arraycopy here where possible.
+		// If both ranges are in the array part, we can copy them directly. System.arraycopy handles overlap.
+		// Weak values need to go through the regular path so references are strengthened/weakened correctly.
+		if (!weakValues && count > 0 && from >= 1 && to >= 1
+			&& (long) from + count - 1 <= array.length && (long) to + count - 1 <= array.length) {
+			System.arraycopy(array, from - 1, array, to - 1, count);
+			return;
+		}
+
 		if (to >= from + count || to <= from) {
 			for (int i = 0; i < count; i++) rawset(to + i, rawget(from + i));
 		} else {
@@ -517,7 +526,10 @@ public final class LuaTable extends LuaValue {
 	private void rehash(LuaValue extraKey, boolean mode) {
 		if (weakValues) dropWeakArrayValues();
 
-		int[] nums = new int[32]; // Counts for various functions
+		// The scratch array is only read before resize(...), and resize is the only path which can
+		// re-enter rehash (through rawset when relocating entries), so sharing it per-thread is safe.
+		int[] nums = REHASH_SCRATCH.get(); // Counts for various functions
+		Arrays.fill(nums, 0);
 		int arraySize = 0; // Optimal size for array part
 		int arrayCount = numUseArray(nums); // Number of keys in the array part
 		int totalCount = arrayCount; // Number of values in total
@@ -634,7 +646,17 @@ public final class LuaTable extends LuaValue {
 	 */
 	private void setNodeValue(int slot, LuaValue value) {
 		values[slot] = weakValues ? weaken(value) : value;
-		metatableFlags = 0;
+
+		int flags = metatableFlags;
+		Object slotKey = keys[slot];
+		if (flags != 0 && slotKey instanceof LuaString key) {
+			for (int i = 0; i < CACHED_METAMETHODS.length; i++) {
+				if (key.equals(CACHED_METAMETHODS[i].getKey())) {
+					metatableFlags = flags & ~(1 << i);
+					return;
+				}
+			}
+		}
 	}
 
 	/**
@@ -802,25 +824,32 @@ public final class LuaTable extends LuaValue {
 	}
 
 	private boolean trySet(int key, LuaValue value, LuaValue keyValue) {
-		if (key > 0 && key <= array.length) {
-			// If value is absent and we've got a __newindex method, don't insert.
-			if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
-			array[key - 1] = weakValues ? weaken(value) : value;
-			return true;
-		}
+		LuaValue actualKey = keyValue;
+		while (true) {
+			if (key > 0 && key <= array.length) {
+				// If value is absent and we've got a __newindex method, don't insert.
+				if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
+				array[key - 1] = weakValues ? weaken(value) : value;
+				return true;
+			}
 
-		int node = getNode(key);
-		if (node == -1) {
+			int node = getNode(key);
+			if (node != -1) {
+				if (value(node) == NIL && hasNewIndex()) return false;
+				setNodeValue(node, value);
+				return true;
+			}
+
 			if (hasNewIndex()) return false;
-		} else {
-			if (value(node) == NIL && hasNewIndex()) return false;
-			setNodeValue(node, value);
-			return true;
-		}
+			if (actualKey == null) actualKey = valueOf(key);
+			node = newKey(actualKey);
+			if (node != -1) {
+				setNodeValue(node, value);
+				return true;
+			}
 
-		assert !hasNewIndex();
-		rawset(key, value, keyValue);
-		return true;
+			// newKey rehashed and did not insert the key. Retry, as it may now belong in the array part.
+		}
 	}
 
 	/**
@@ -835,18 +864,23 @@ public final class LuaTable extends LuaValue {
 		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) return trySet(keyI.intValue(), value, key);
 
-		int node = getNode(key);
-		if (node == -1) {
-			if (hasNewIndex()) return false;
-		} else {
-			if (value(node) == NIL && hasNewIndex()) return false;
-			setNodeValue(node, value);
-			return true;
-		}
+		while (true) {
+			int node = getNode(key);
+			if (node != -1) {
+				if (value(node) == NIL && hasNewIndex()) return false;
+				setNodeValue(node, value);
+				return true;
+			}
 
-		assert !hasNewIndex();
-		rawset(key, value);
-		return true;
+			if (hasNewIndex()) return false;
+			if (key.isNil()) throw new LuaError("table index is nil");
+			if (key instanceof LuaDouble d && Double.isNaN(d.doubleValue())) throw new LuaError("table index is NaN");
+			node = newKey(key);
+			if (node != -1) {
+				setNodeValue(node, value);
+				return true;
+			}
+		}
 	}
 
 	public void rawset(int key, LuaValue value) {

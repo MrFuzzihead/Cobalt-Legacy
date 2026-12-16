@@ -34,6 +34,9 @@ import org.squiddev.cobalt.function.LibFunction;
 import org.squiddev.cobalt.function.LuaFunction;
 import org.squiddev.cobalt.function.RegisteredFunction;
 
+import java.util.Arrays;
+import java.util.Comparator;
+
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 import static org.squiddev.cobalt.ValueFactory.varargsOf;
@@ -262,11 +265,18 @@ public final class TableLib {
 			throw ErrorFactory.argError(4, "destination wrap around");
 		}
 
-		// If we've moving within the current table and have no metamethods, go through the table directly -
+		// If we're moving within the current table and have no metamethods, go through the table directly -
 		// should be more optimal.
 		if (source == dest && source instanceof LuaTable table && source.getMetatable(state) == null) {
 			table.move(from, to, count);
 			return table;
+		}
+
+		// Plain tables need no metamethod handling, so use raw accesses directly instead of the yielding path.
+		if (source instanceof LuaTable src && src.getMetatable(state) == null
+			&& dest instanceof LuaTable dst && dst.getMetatable(state) == null) {
+			for (int i = 0; i < count; i++) dst.rawset(to + i, src.rawget(from + i));
+			return dst;
 		}
 
 		// Otherwise do the "proper implementation.
@@ -296,8 +306,22 @@ public final class TableLib {
 
 	// "sort" (table [, comp]) -> void
 	private static class Sort {
+		private static final Comparator<LuaValue> NUMBER_ORDER = (a, b) -> {
+			double left = a.toDouble(), right = b.toDouble();
+			return left < right ? -1 : left > right ? 1 : 0;
+		};
+
+		private static final Comparator<LuaValue> STRING_ORDER = (a, b) -> ((LuaString) a).compareTo((LuaString) b);
+
 		private static Varargs sort(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable {
 			LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
+
+			if (table instanceof LuaTable plain && plain.getMetatable(state) == null && args.arg(2).isNil()) {
+				int n = plain.length();
+				if (n <= 1) return NONE;
+				if (tryFastSort(plain, n)) return NONE;
+			}
+
 			return SuspendedAction.run(di, () -> {
 				int n = OperationHelper.intLength(state, table);
 
@@ -305,6 +329,48 @@ public final class TableLib {
 				if (n > 1) heapSort(state, table, n, compare);
 				return NONE;
 			});
+		}
+
+		/**
+		 * Sort plain tables containing only numbers or only strings without going through the yielding path. If the
+		 * table contains duplicate values, fall back to the heap sort so tie ordering is unchanged.
+		 */
+		private static boolean tryFastSort(LuaTable table, int n) {
+			LuaValue first = table.rawget(1);
+			final Comparator<LuaValue> order;
+			final boolean strings;
+			if (first instanceof LuaString) {
+				order = STRING_ORDER;
+				strings = true;
+			} else if (first instanceof LuaNumber) {
+				if (Double.isNaN(first.toDouble())) return false;
+				order = NUMBER_ORDER;
+				strings = false;
+			} else {
+				return false;
+			}
+
+			LuaValue[] values = new LuaValue[n];
+			values[0] = first;
+			for (int i = 1; i < n; i++) {
+				LuaValue value = table.rawget(i + 1);
+				if (strings) {
+					if (!(value instanceof LuaString)) return false;
+				} else {
+					if (!(value instanceof LuaNumber) || Double.isNaN(value.toDouble())) return false;
+				}
+				values[i] = value;
+			}
+
+			Arrays.sort(values, order);
+
+			// Equal values can be reordered by TimSort differently to heapSort. Fall back in that case.
+			for (int i = 1; i < n; i++) {
+				if (order.compare(values[i - 1], values[i]) == 0) return false;
+			}
+
+			for (int i = 0; i < n; i++) table.rawset(i + 1, values[i]);
+			return true;
 		}
 
 		@AutoUnwind
