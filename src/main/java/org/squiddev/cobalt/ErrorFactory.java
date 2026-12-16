@@ -49,7 +49,7 @@ public final class ErrorFactory {
 	 *     <li>{@code luaL_typeerror} from lauxlib.c uses {@code __name} for all types.</li>
 	 * </ul>
 	 * <p>
-	 * We opt for the former behaviour, as it's easier to do without access to the current {@link LuaState}.
+	 * We opt for the former behavior, as it's easier to do without access to the current {@link LuaState}.
 	 *
 	 * @param value The value to get the type of
 	 * @return The resulting type.

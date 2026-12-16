@@ -36,57 +36,38 @@ import static org.squiddev.cobalt.debug.DebugFrame.*;
 import static org.squiddev.cobalt.function.LuaInterpreter.execute;
 
 /**
- * Extension of {@link LuaFunction} which executes lua bytecode.
+ * Extension of {@link LuaFunction} which executes Lua bytecode.
  * <p>
- * A {@link LuaInterpretedFunction} is a combination of a {@link Prototype}
- * and a {@link LuaValue} to use as an environment for execution.
+ * A {@link LuaInterpretedFunction} combines a {@link Prototype} with upvalues, the first of which holds the
+ * function's environment.
  * <p>
- * There are three main ways {@link LuaInterpretedFunction} instances are created:
+ * Instances are created by:
  * <ul>
- * <li>Construct an instance using {@link #LuaInterpretedFunction(Prototype)}</li>
- * <li>Construct it indirectly by loading a chunk via {@link LoadState#load(LuaState, InputStream, String, LuaTable)}
- * <li>Execute the lua bytecode {@link Lua#OP_CLOSURE} as part of bytecode processing
+ * <li>Loading a chunk via {@link LoadState#load(LuaState, InputStream, String, LuaValue)}, which returns a
+ * {@link LuaClosure}</li>
+ * <li>Applying {@link LoadState#interpretedFunction(Prototype, LuaValue)} to a compiled prototype</li>
+ * <li>The {@code OP_CLOSURE} bytecode instruction during execution</li>
  * </ul>
  * <p>
- * To construct it directly, the {@link Prototype} is typically created via {@linkplain LoadState the compiler}:
- * <pre> {@code
- * InputStream is = new ByteArrayInputStream("print('hello,world').getBytes());
- * Prototype p = LuaC.INSTANCE.compile(is, "script");
- * LuaValue _G = JsePlatform.standardGlobals()
- * LuaClosure f = new LuaClosure(p, _G);
+ * For example, compiling a prototype and creating an interpreted closure from it:
+ * <pre>{@code
+ * Prototype p = LuaC.compile(state, in, "script.lua");
+ * LuaClosure f = LoadState.interpretedFunction(p, state.globals());
  * }</pre>
  * <p>
- * To construct it indirectly, the {@link LuaC} compiler may be used,
- * which implements the {@link LoadState.FunctionFactory} interface:
- * <pre> {@code
- * LuaFunction f = LuaC.INSTANCE.load(is, "script", _G);
+ * A loaded closure can be run on the main thread, or invoked through {@link Dispatch} from suspendable code:
+ * <pre>{@code
+ * Varargs result = LuaThread.runMain(state, f);
+ * Varargs result2 = Dispatch.invoke(state, f, args);
  * }</pre>
  * <p>
- * Typically, a closure that has just been loaded needs to be initialized by executing it,
- * and its return value can be saved if needed:
- * <pre> {@code
- * LuaValue r = f.call();
- * _G.set( "mypkg", r )
- * }</pre>
- * <p>
- * In the preceding, the loaded value is typed as {@link LuaFunction}
- * to allow for the possibility of other compilers such as LuaJC
- * producing {@link LuaFunction} directly without
- * creating a {@link Prototype} or {@link LuaInterpretedFunction}.
- * <p>
- * Since a {@link LuaInterpretedFunction} is a {@link LuaFunction} which is a {@link LuaValue},
- * all the value operations can be used directly such as:
- * <ul>
- * <li>{@code call(LuaState)}</li>
- * <li>{@code call(LuaState, LuaValue)}</li>
- * <li>{@code invoke(LuaState, Varargs)}</li>
- * <li>{@code invoke(LuaState, Varargs)}</li>
- * <li> ...</li>
- * </ul>
+ * Because {@link LuaInterpretedFunction} is a {@link LuaFunction} and therefore a {@link LuaValue}, it can be
+ * called with {@link Dispatch#call(LuaState, LuaValue)} and the other {@link Dispatch} overloads.
  *
  * @see LuaValue
  * @see LuaFunction
  * @see LoadState
+ * @see LuaC
  */
 public final class LuaInterpretedFunction extends LuaClosure implements Resumable<Object> {
 	private static final Upvalue[] NO_UPVALUES = new Upvalue[0];

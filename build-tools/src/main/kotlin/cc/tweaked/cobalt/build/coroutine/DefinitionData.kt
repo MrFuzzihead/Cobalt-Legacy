@@ -60,6 +60,8 @@ interface DefinitionData {
 	fun isFieldFinal(owner: String, name: String, desc: String): Boolean
 }
 
+// Hardcoded descriptors for known yielding/suspending API methods. These match the Java declarations and must be kept
+// in sync with Names.kt and the runtime classes when signatures change.
 private val builtinMethods = run {
 	val opHelper = "org/squiddev/cobalt/OperationHelper"
 	val dispatch = "org/squiddev/cobalt/function/Dispatch"

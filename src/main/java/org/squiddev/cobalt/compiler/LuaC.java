@@ -30,9 +30,7 @@ import cc.tweaked.cobalt.internal.unwind.SuspendedAction;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.compiler.LoadState.FunctionFactory;
-import org.squiddev.cobalt.function.LuaInterpretedFunction;
-import org.squiddev.cobalt.lib.BaseLib;
-import org.squiddev.cobalt.lib.CoreLibraries;
+import org.squiddev.cobalt.function.LuaClosure;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,31 +39,24 @@ import static org.squiddev.cobalt.ValueFactory.valueOf;
 import static org.squiddev.cobalt.compiler.LoadState.checkMode;
 
 /**
- * Compiler for Lua.
+ * Compiler and bytecode reader for Lua.
  * <p>
- * Compiles lua source files into lua bytecode within a {@link Prototype},
- * loads lua binary files directly into a{@link Prototype},
- * and optionaly instantiates a {@link LuaInterpretedFunction} around the result
- * using a user-supplied environment.
+ * Compiles Lua source files into a {@link Prototype} and reads binary chunks when the {@link LuaState} has a
+ * {@link BytecodeFormat} configured. {@link LoadState} uses this class to obtain a prototype and then applies the
+ * state's {@link FunctionFactory} (by default {@link LoadState#interpretedFunction(Prototype, LuaValue)}) to create
+ * a {@link LuaClosure}.
  * <p>
- * Implements the {@link FunctionFactory} interface for loading
- * initialized chunks, which is an interface common to
- * lua bytecode compiling and java bytecode compiling.
- * <p>
- * The {@link LuaC} compiler is installed by default by the
- * {@link CoreLibraries} class
- * so in the following example, the default {@link LuaC} compiler
- * will be used:
- * <pre> {@code
- * LuaValue _G = JsePlatform.standardGlobals();
- * LoadState.load( new ByteArrayInputStream("print 'hello'".getBytes()), "main.lua", _G ).call();
- * } </pre>
+ * For example:
+ * <pre>{@code
+ * LuaState state = LuaState.builder().build();
+ * CoreLibraries.standardGlobals(state);
+ * Prototype p = LuaC.compile(state, in, "main.lua");
+ * LuaClosure chunk = LoadState.interpretedFunction(p, state.globals());
+ * }</pre>
  *
  * @see FunctionFactory
- * @see CoreLibraries
- * @see BaseLib
- * @see LuaValue
- * @see FunctionFactory
+ * @see LoadState
+ * @see LuaState
  * @see Prototype
  */
 public class LuaC {

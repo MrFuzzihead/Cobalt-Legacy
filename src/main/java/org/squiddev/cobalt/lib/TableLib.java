@@ -141,7 +141,7 @@ public final class TableLib {
 		LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
 
 		if (table instanceof LuaTable tbl && tbl.getMetatable(state) == null) {
-			// Optimised case where we can access the table directly.
+			// Optimized case where we can access the table directly.
 			int size = tbl.length();
 			int pos = args.arg(2).optInteger(size);
 			checkRemovePosition(pos, size);
@@ -203,7 +203,7 @@ public final class TableLib {
 			case 2 -> {
 				LuaValue value = args.arg(2);
 				if (table instanceof LuaTable tbl && table.getMetatable(state) == null) {
-					// Optimised case where we can access the table directly.
+					// Optimized case where we can access the table directly.
 					tbl.rawset(tbl.length() + 1, value);
 					return NONE;
 				}
@@ -219,7 +219,7 @@ public final class TableLib {
 				LuaValue value = args.arg(3);
 
 				if (table instanceof LuaTable tbl && table.getMetatable(state) == null) {
-					// Optimised case where we can access the table directly.
+					// Optimized case where we can access the table directly.
 					int size = tbl.length();
 					checkInsertPosition(position, size);
 					tbl.move(position, position + 1, size + 1 - position);

@@ -1,30 +1,277 @@
-# Cobalt
-Cobalt is a Lua implementation for Java, designed for use in the Minecraft mod
-[CC: Tweaked]. It is based on [LuaJ 2.0][LuaJ], though has diverged
+# Cobalt-Legacy
+
+Cobalt-Legacy is a fork of [Cobalt], the Lua implementation used by CC: Tweaked, maintained for use by
+[Computercraft-Legacy] (CC-Legacy) in Minecraft 1.7.10. Cobalt itself is based on [LuaJ 2.0] and has diverged
 significantly over the years.
 
+The fork keeps the existing Cobalt runtime APIs and focuses on runtime hardening, reproducible builds, and
+consumable release metadata. It is not a general-purpose replacement for LuaJ or a stable standalone Lua API;
+see [Limitations and compatibility](#limitations-and-compatibility).
+
 ## Features
-Cobalt is a (mostly) compliant implementation of Lua 5.2, with several
-interesting additional features:
 
- - Backwards compatibility with Lua 5.1 (`getfenv`/`setfenv`, `goto` as an
-   identifier).
- - Backports much of the Lua 5.3 and 5.4 standard library.
- - Allows yielding _anywhere_ within a Lua program, including debug hooks and
-   inside any native function.
- - Support for interrupting and resuming the VM at arbitrary points.
- - Efficient concatenation of strings using ropes.
+Cobalt is a mostly compliant implementation of Lua 5.2 with several additional features:
 
-## Using
-Don't.
+- Backwards compatibility with Lua 5.1 (`getfenv`/`setfenv`, `goto` as an identifier).
+- Backports of much of the Lua 5.3 and 5.4 standard library.
+- Yielding anywhere within a Lua program, including debug hooks and native functions.
+- Support for cooperative interruption and resuming the VM at arbitrary points.
+- Efficient string concatenation using ropes.
 
-No seriously, don't. Cobalt is developed in-sync with CC: Tweaked, and so grows
-and changes according to the mod's needs. There is no guarantee of API stability
-between versions. It makes many design decisions which make sense for CC, but
-not for anything which needs a normal Lua implementation.
+## Requirements
 
-Instead I recommend using one of the alternative Lua implementations, like
-LuaJ, JNLua or Rembulan.
+- **Java 17** is required to build and run Cobalt. The build uses a Java 17 toolchain and produces Java 17 class files
+  (class file major version 61), including `module-info.class`.
+- Consumers that need Java 8 bytecode must downgrade the classes themselves. CC-Legacy shadows and relocates Cobalt
+  and runs it through JvmDowngrader; Cobalt itself remains a Java 17 artifact.
+- There are **no runtime dependencies**. Checker Framework `checker-qual` is compile-only (`compileOnly` and a
+  `requires static transitive` module dependency).
+- The Gradle wrapper is Gradle 9.5.1, which also requires a JDK 17 or newer launcher.
 
-[CC: Tweaked]: https://github.com/cc-tweaked/CC-Tweaked "cc-tweaked/CC-Tweaked: Just another ComputerCraft fork"
-[LuaJ]: https://github.com/luaj/luaj "luaj/luaj: Lightweight, fast, Java-centric Lua interpreter written for JME and JSE."
+## Building and testing
+
+Use the wrapper from the repository root:
+
+```bash
+./gradlew clean build --no-daemon
+./gradlew test --no-daemon
+./gradlew assemble --no-daemon
+./gradlew javadoc --no-daemon
+```
+
+`clean build` is the full verification path. It compiles the sources, runs the bytecode instrumentation task
+(`compileJava` -> `instrumentJava`), runs the test suite, runs Checker Framework (doubles and nullness), generates the
+JaCoCo coverage report and enforces coverage floors, and verifies that instrumented classes were produced for Java 17
+without dropping source classes. `assemble` builds the main, sources, and Javadoc jars.
+
+The instrumentation step is required: plain `compileJava` output in `build/classes/uninstrumentedJava/main` is
+**not** the runtime artifact. Do not skip `instrumentJava` when packaging classes.
+
+### Version selection
+
+The project version is resolved in this order:
+
+1. The `VERSION` environment variable, if set and non-blank.
+2. The `-PcobaltVersion` Gradle property, if set and non-blank.
+3. The fallback version `0.9.9`.
+
+For example:
+
+```bash
+./gradlew assemble -PcobaltVersion=0.9.9 --no-daemon
+```
+
+## Using Cobalt-Legacy in another project
+
+### Via JitPack
+
+The repository contains a `jitpack.yml` that selects OpenJDK 17 and publishes to Maven Local with tests and checks
+skipped:
+
+```bash
+./gradlew publishToMavenLocal -x test -x check -PcobaltVersion="${VERSION:-...}" --no-daemon
+```
+
+The intended JitPack coordinate is:
+
+```groovy
+repositories {
+    maven { url = uri("https://jitpack.io") }
+}
+
+dependencies {
+    implementation("com.github.MrFuzzihead:Cobalt-Legacy:<tag>")
+}
+```
+
+Replace `<tag>` with a published fork release tag. **A stable JitPack version requires a fork release tag that has
+actually been built by JitPack; no fork release tag has been verified on JitPack yet.** Branches and commit hashes can
+be resolved by JitPack as snapshots, but they are not stable releases.
+
+Because this is a multi-project build (the root project includes the `build-tools` subproject), JitPack may publish
+the root module under the subproject-qualified coordinate:
+
+```groovy
+implementation("com.github.MrFuzzihead.Cobalt-Legacy:cobalt:<tag>")
+```
+
+What is verified in this repository: `jitpack.yml` exists, local publication produces the main/sources/Javadoc
+artifacts, and the POM contains fork metadata. What is **not** verified yet: an actual JitPack build of this fork and
+which of the two coordinates JitPack exposes. After pushing the first release tag, check
+`https://jitpack.io/com/github/MrFuzzihead/Cobalt-Legacy/<tag>/build.log` and use the coordinate reported there.
+
+### CC-Legacy integration
+
+The sibling Computercraft-Legacy project currently consumes upstream Cobalt as
+`shadowImplementation("cc.tweaked:cobalt:0.9.9")` from `https://maven.squiddev.cc`. To switch to this fork:
+
+1. Add the JitPack repository (`https://jitpack.io`) to CC-Legacy's repositories.
+2. Replace the dependency with the fork's JitPack coordinate (or the verified `...:cobalt:<tag>` variant above).
+3. Keep CC-Legacy's shadow relocation and JvmDowngrader configuration: Cobalt's classes are Java 17 bytecode and are
+   downgraded as part of the shadowed mod jar. Do not expect a direct Java 8 Cobalt artifact.
+
+The JitPack build skips tests and checks (`-x test -x check`) for speed; the full CI/build commands above remain the
+verification gate.
+
+### Publishing locally
+
+```bash
+./gradlew publishToMavenLocal -x test -x check --no-daemon
+```
+
+This publishes the fork's main, sources, and Javadoc artifacts under the local Maven coordinates
+`cc.tweaked:cobalt:<version>`, where `<version>` follows the version selection order above. Publishing to the
+upstream SquidDev repository (`https://maven.squiddev.cc`) is disabled by default because it requires upstream
+credentials. Passing `-PpublishSquidDev` enables that repository for compatibility, but fork releases should use
+JitPack or a local/other repository instead.
+
+## Embedding quick start
+
+The public entry points are `LuaState`, `LoadState`, `LuaThread`, `Dispatch`, and the value/varargs types in
+`org.squiddev.cobalt`. The default compiler configured on `LuaState.builder()` is
+`LoadState::interpretedFunction`; `LoadState.load` compiles or reads a chunk with `LuaC.compile` and then applies
+that function factory.
+
+```java
+import org.squiddev.cobalt.*;
+import org.squiddev.cobalt.compiler.CompileException;
+import org.squiddev.cobalt.compiler.LoadState;
+import org.squiddev.cobalt.function.LuaClosure;
+import org.squiddev.cobalt.interrupt.InterruptAction;
+import org.squiddev.cobalt.lib.CoreLibraries;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+public final class EmbedExample {
+    public static void main(String[] args) {
+        LuaState state = LuaState.builder()
+            .interruptHandler(() -> InterruptAction.CONTINUE)
+            .build();
+
+        try {
+            CoreLibraries.standardGlobals(state);
+            InputStream source = new ByteArrayInputStream(
+                "return 1, 2".getBytes(StandardCharsets.UTF_8)
+            );
+            LuaClosure chunk = LoadState.load(state, source, "example.lua", state.globals());
+            Varargs result = LuaThread.runMain(state, chunk);
+            System.out.println(result.arg(1).checkInteger() + ", " + result.arg(2).checkInteger());
+        } catch (CompileException | LuaError e) {
+            e.printStackTrace();
+        }
+    }
+}
+```
+
+Key points:
+
+- `LuaState.builder()` supports `compiler`, `interruptHandler`, `errorReporter`, and `bytecodeFormat` before `build()`.
+- `CoreLibraries.standardGlobals(state)` installs the base, table, string, coroutine, math, and UTF-8 libraries.
+  `CoreLibraries.debugGlobals(state)` additionally installs the debug library. `Bit32Lib` is separate, and
+  `SystemBaseLib` (in `org.squiddev.cobalt.lib.system`) adds host system helpers and is not part of the standard set.
+- `LoadState.load(LuaState, InputStream, String, LuaValue)` returns a `LuaClosure` and throws checked
+  `CompileException` or `LuaError`. `LuaC.compile(state, stream, name)` returns a `Prototype` if you want to apply a
+  custom `LoadState.FunctionFactory` yourself.
+- `LuaThread.runMain(state, closure)` (optionally with a `Varargs` argument list) runs the main thread and throws
+  checked `LuaError`.
+- `LuaError` is a checked exception extending `Exception`. Any Lua operation may throw it; catch or declare it at the
+  host boundary.
+
+### Multiple return values
+
+Use `Dispatch.call` when only the first result is needed, or `Dispatch.invoke` to keep all results as a `Varargs`:
+
+```java
+import org.squiddev.cobalt.*;
+import org.squiddev.cobalt.function.Dispatch;
+
+static Varargs callMathModf(LuaState state, LuaValue modf, LuaValue x)
+        throws LuaError, UnwindThrowable {
+    return Dispatch.invoke(state, modf, x);
+}
+```
+
+`Dispatch.invoke(state, function, args)` returns all results; read them with `result.arg(1)`, `result.arg(2)`, and
+`result.count()`. Use `ValueFactory.varargsOf(...)` to build argument lists with multiple values. `Dispatch` methods
+declare checked `UnwindThrowable` because the called function may yield or suspend; host code should propagate or
+handle it, or drive execution through `LuaThread.runMain`.
+
+### Binary chunks
+
+Reading or writing compiled Lua bytecode requires a `BytecodeFormat` on the state:
+
+```java
+import org.squiddev.cobalt.LuaState;
+import org.squiddev.cobalt.compiler.LuaBytecodeFormat;
+
+LuaState state = LuaState.builder()
+    .bytecodeFormat(LuaBytecodeFormat.instance())
+    .build();
+```
+
+Without a bytecode format, loading a stream that starts with the binary chunk signature fails with a
+`CompileException` ("attempt to load a binary chunk").
+
+### Interrupts
+
+Interruption is cooperative. Configure an `InterruptHandler` on the builder and call `state.interrupt()` from another
+thread:
+
+```java
+LuaState state = LuaState.builder()
+    .interruptHandler(() -> InterruptAction.CONTINUE)
+    .build();
+
+// From another thread:
+state.interrupt();
+```
+
+`state.interrupt()` is the cross-thread interrupt entry point and throws `IllegalStateException` if no interrupt
+handler was configured. The runtime calls the handler at interrupt checkpoints; `CONTINUE` resumes normally, while
+`SUSPEND` suspends execution when the current context allows it. A handler can also throw `LuaError` to terminate the
+current Lua execution. This is not a preemptive thread kill and is not a resource quota mechanism.
+
+## Module, jars, and licenses
+
+The module descriptor is:
+
+- Module name: `cc.tweaked.cobalt`
+- Exported packages: `org.squiddev.cobalt`, `org.squiddev.cobalt.compiler`, `org.squiddev.cobalt.debug`,
+  `org.squiddev.cobalt.function`, `org.squiddev.cobalt.interrupt`, `org.squiddev.cobalt.lib`,
+  `org.squiddev.cobalt.lib.system`, and `org.squiddev.cobalt.unwind`.
+- `cc.tweaked.cobalt.internal.*` is **not** exported.
+
+Every jar (main, sources, and Javadoc) embeds `META-INF/LICENSE` and `META-INF/LICENSE.doubles`. The POM lists the
+fork's GitHub URL, issue tracker, SCM, and the MIT and BSD-3-Clause licenses. The main jar manifest includes
+`Implementation-Title` (`Cobalt-Legacy`), `Implementation-Version`, and `Implementation-Vendor`.
+
+Licensing:
+
+- Main project code: MIT, see [LICENSE](LICENSE).
+- V8-derived doubles conversion code: BSD-3-Clause, see [LICENSE.doubles](LICENSE.doubles).
+
+## Limitations and compatibility
+
+- **Lua 5.2 focus.** Cobalt is primarily a Lua 5.2 implementation with selected 5.1 compatibility and 5.3/5.4 library
+  backports. Do not assume full compatibility with other Lua versions.
+- **No API stability promise.** Cobalt-Legacy is developed alongside CC-Legacy and may change according to its needs.
+  APIs may change between versions; pin a specific tag or artifact version.
+- **Instrumentation is required.** The Gradle build rewrites compiled classes for the suspend/resume and unwind
+  contract. Use the published/instrumented jar, not raw `compileJava` classes. Internal types under
+  `cc.tweaked.cobalt.internal.*` are runtime/build contracts and are not API for embedders.
+- **No built-in general sandbox.** Cobalt does not add memory, instruction, or file-system isolation beyond the
+  existing libraries. Choosing which libraries to expose (for example omitting `SystemBaseLib` and `DebugLib`) is the
+  embedder's responsibility; `standardGlobals` is not a security boundary.
+- **State and thread usage.** Each `LuaState` owns its globals, registry, metatables, and main thread. Use one state
+  per execution/thread and do not share states or Lua values across threads without external synchronization; there
+  is no general thread-safety or sharing guarantee. Use `state.interrupt()` as the cross-thread interrupt entry point.
+- **Java 17 runtime.** Direct consumers need Java 17 or newer (or must downgrade the classes, as CC-Legacy does).
+- **JitPack needs a verified tag.** A stable JitPack dependency requires pushing a fork release tag and checking the
+  first JitPack build log for the exposed coordinate. Until then, use local publishing (`publishToMavenLocal`) or a
+  snapshot/branch coordinate at your own risk.
+
+[CC-Legacy]: https://github.com/MrFuzzihead/Computercraft-Legacy "MrFuzzihead/Computercraft-Legacy"
+[Cobalt]: https://github.com/cc-tweaked/Cobalt "cc-tweaked/Cobalt"
+[LuaJ 2.0]: https://github.com/luaj/luaj "luaj/luaj"

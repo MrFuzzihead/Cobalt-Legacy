@@ -147,7 +147,7 @@ public final class ValueFactory {
 	 * Construct a LuaUserdata for an object with a user supplied metatable.
 	 *
 	 * @param o         The java instance to be wrapped as userdata
-	 * @param metatable The metatble to associate with the userdata instance.
+	 * @param metatable The metatable to associate with the userdata instance.
 	 * @return {@link LuaUserdata} value wrapping the java instance.
 	 */
 	public static LuaUserdata userdataOf(Object o, LuaTable metatable) {

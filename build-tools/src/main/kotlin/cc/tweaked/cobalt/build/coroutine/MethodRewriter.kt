@@ -453,7 +453,7 @@ private fun makeSuspendedFunction(emitter: ClassEmitter, methodReference: Handle
 	val (invokeOpcode, argTypes) = when (methodReference.tag) {
 		H_INVOKESTATIC -> Pair(INVOKESTATIC, originalArgTypes)
 		H_INVOKEVIRTUAL -> Pair(INVOKEVIRTUAL, arrayOf(Type.getObjectType(methodReference.owner), *originalArgTypes))
-		else -> throw UnsupportedConstruct("Cannot handle method refernece $methodReference")
+		else -> throw UnsupportedConstruct("Cannot handle method reference $methodReference")
 	}
 	val factoryDesc = Type.getMethodType(childName, *argTypes).descriptor
 
@@ -560,7 +560,7 @@ fun instrumentDispatch(method: MethodNode, emitter: ClassEmitter, mw: MethodVisi
 		val methodReference = invokeInsn.bsmArgs[1] as Handle
 		when (insn.name) {
 			"noYield" -> {
-				// We replace the invokeDynamic and noYield call with a try { f() } catch(Pause e) { throw AssertionError() } clase
+				// We replace the invokeDynamic and noYield call with a try { f() } catch(Pause e) { throw AssertionError() } class
 				val before = LabelNode()
 				val after = LabelNode()
 

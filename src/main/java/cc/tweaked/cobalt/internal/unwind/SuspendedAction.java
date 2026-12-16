@@ -8,8 +8,14 @@ import org.squiddev.cobalt.unwind.SuspendedFunction;
 
 /**
  * A functional interface which starts a task.
+ * <p>
+ * This is part of the instrumentation contract: the build-tools scanner replaces calls to {@link #run}, {@link #noYield},
+ * and {@link #toFunction} with direct dispatch and instruments both the caller and the lambda method. Callers must pass
+ * a lambda expression directly (not a method reference or arbitrary instance); the scanner rejects non-lambda
+ * arguments. This type is not API for embedders.
  *
  * @param <T> The result of this task.
+ * @see AutoUnwind
  */
 @FunctionalInterface
 public interface SuspendedAction<T> {

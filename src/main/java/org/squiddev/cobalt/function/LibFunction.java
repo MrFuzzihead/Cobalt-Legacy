@@ -34,98 +34,37 @@ import org.squiddev.cobalt.unwind.SuspendedFunction;
 import org.squiddev.cobalt.unwind.SuspendedTask;
 
 /**
- * Subclass of {@link LuaFunction} common to Java functions exposed to lua.
+ * Subclass of {@link LuaFunction} common to Java functions exposed to Lua.
  * <p>
- * To provide for common implementations in JME and JSE,
- * library functions are typically grouped on one or more library classes
- * and an opcode per library function is defined and used to key the switch
- * to the correct function within the library.
+ * Library functions are grouped into library classes and installed as tables of functions. To simplify creating
+ * them, {@link LibFunction} provides factory methods such as {@link #create(OneArg)} and
+ * {@link #createV(ManyArgs)}, backed by the argument-count-specific subclasses
+ * ({@link ZeroArgFunction}, {@link OneArgFunction}, {@link TwoArgFunction}, {@link ThreeArgFunction}, and
+ * {@link VarArgFunction}). Java callbacks receive the current {@link LuaState} and validate arguments with methods
+ * such as {@link LuaValue#checkDouble()}, {@link LuaValue#checkString()}, and {@link LuaValue#checkTable()}.
  * <p>
- * Since lua functions can be called with too few or too many arguments,
- * and there are overloaded {@code call} functions with varying
- * number of arguments, a Java function exposed in lua needs to handle  the
- * argument fixup when a function is called with a number of arguments
- * differs from that expected.
- * <p>
- * To simplify the creation of library functions,
- * there are 5 direct subclasses to handle common cases based on number of
- * argument values and number of return return values.
- * <ul>
- * <li>{@link ZeroArgFunction}</li>
- * <li>{@link OneArgFunction}</li>
- * <li>{@link TwoArgFunction}</li>
- * <li>{@link ThreeArgFunction}</li>
- * <li>{@link VarArgFunction}</li>
- * </ul>
- * <p>
- * To be a Java library that can be loaded via {@code require}, it should have
- * a public constructor that returns a {@link LuaValue} that, when executed,
- * initializes the library.
- * <p>
- * For example, the following code will implement a library called "hyperbolic"
- * with two functions, "sinh", and "cosh":
- * <pre> {@code
- * import org.luaj.vm2.LuaValue;
- * import org.luaj.vm2.lib.OneArgFunction;
+ * {@link RegisteredFunction} binds named callbacks into a table, and
+ * {@link #setGlobalLibrary(LuaState, String, LuaValue)} exposes a library in both the globals and the registry's
+ * loaded table. For example, a library with two one-argument functions:
+ * <pre>{@code
+ * import org.squiddev.cobalt.*;
+ * import org.squiddev.cobalt.function.LibFunction;
+ * import org.squiddev.cobalt.function.RegisteredFunction;
  *
- * public class hyperbolic extends OneArgFunction {
- *
- * 	public hyperbolic() {}
- *
- * 	public LuaValue call(LuaValue libname) {
- * 		LuaValue library = tableOf();
- * 		library.set( "sinh", new sinh() );
- * 		library.set( "cosh", new cosh() );
- * 		env.set( "hyperbolic", library );
- * 		return library;
- *  }
- *
- * 	static class sinh extends OneArgFunction {
- * 		public LuaValue call(LuaValue x) {
- * 			return LuaValue.valueOf(Math.sinh(x.checkdouble()));
- *      }
- *  }
- *
- * 	static class cosh extends OneArgFunction {
- * 		public LuaValue call(LuaValue x) {
- * 			return LuaValue.valueOf(Math.cosh(x.checkdouble()));
- *      }
- *  }
+ * public final class HyperbolicLib {
+ *     public static void add(LuaState state) throws LuaError {
+ *         LuaTable library = RegisteredFunction.bind(new RegisteredFunction[]{
+ *             RegisteredFunction.of("sinh", (LuaState s, LuaValue x) ->
+ *                 ValueFactory.valueOf(Math.sinh(x.checkDouble()))),
+ *             RegisteredFunction.of("cosh", (LuaState s, LuaValue x) ->
+ *                 ValueFactory.valueOf(Math.cosh(x.checkDouble()))),
+ *         });
+ *         LibFunction.setGlobalLibrary(state, "hyperbolic", library);
+ *     }
  * }
  * }</pre>
- * The default constructor is used to instantiate the library
- * in response to {@code require 'hyperbolic'} statement,
- * provided it is on Javas class path.
- * This instance is then invoked with the name supplied to require()
- * as the only argument, and library should initialized whatever global
- * data it needs to and place it into the environment if needed.
- * In this case, it creates two function, 'sinh', and 'cosh', and puts
- * them into a global table called 'hyperbolic.'
- * <p>
- * To test it, a script such as this can be used:
- * <pre> {@code
- * local t = require('hyperbolic')
- * print( 't', t )
- * print( 'hyperbolic', hyperbolic )
- * for k,v in pairs(t) do
- * 	print( 'k,v', k,v )
- * end
- * print( 'sinh(.5)', hyperbolic.sinh(.5) )
- * print( 'cosh(.5)', hyperbolic.cosh(.5) )
- * }</pre>
- * <p>
- * It should produce something like:
- * <pre> {@code
- * t    table: 3dbbd23f
- * hyperbolic	table: 3dbbd23f
- * k,v	cosh	function: 3dbbd128
- * k,v	sinh	function: 3dbbd242
- * sinh(.5)	0.5210953
- * cosh(.5)	1.127626
- * }</pre>
- * <p>
- * See the source code in any of the library functions
- * such as {@link BaseLib} or {@link TableLib} for other examples.
+ * The library can then be used from Lua as {@code require("hyperbolic").sinh(0.5)}. See the source code in
+ * {@link BaseLib} or {@link TableLib} for more examples.
  */
 public sealed abstract class LibFunction extends LuaFunction
 	permits ZeroArgFunction, OneArgFunction, TwoArgFunction, ThreeArgFunction, VarArgFunction {

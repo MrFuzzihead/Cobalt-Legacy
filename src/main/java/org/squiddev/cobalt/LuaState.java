@@ -37,7 +37,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Global lua state
+ * Global Lua state.
+ * <p>
+ * Each state owns its globals, registry, metatables, compiler, and main thread. Use one state per execution/thread;
+ * there is no general thread-safety or sharing guarantee across threads. Configure optional behavior with
+ * {@link #builder()}, and use {@link #interrupt()} as the cross-thread interrupt entry point.
  */
 public final class LuaState {
 	/**
@@ -71,7 +75,7 @@ public final class LuaState {
 	public LuaTable threadMetatable;
 
 	/**
-	 * The compiler for this threstate
+	 * The compiler used by this state
 	 */
 	public final LoadState.FunctionFactory compiler;
 
@@ -261,7 +265,10 @@ public final class LuaState {
 		}
 
 		/**
-		 * Set the compiler for this Lua state. This defaults to using the {@link LuaC} compiler.
+		 * Set the compiler for this Lua state. This defaults to
+		 * {@link LoadState#interpretedFunction(Prototype, LuaValue)}. {@link LuaC} is used by
+		 * {@link LoadState#load(LuaState, java.io.InputStream, String, LuaValue)} to compile or read a chunk into a
+		 * {@link Prototype} before applying this compiler.
 		 *
 		 * @param compiler The new compiler to use
 		 * @return This builder

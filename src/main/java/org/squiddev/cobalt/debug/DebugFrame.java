@@ -147,6 +147,14 @@ public final class DebugFrame {
 	 */
 	public Upvalue lastUpvalue;
 
+	/**
+	 * Opaque continuation state managed by the {@code AutoUnwind}/{@code SuspendedAction} instrumentation contract.
+	 * <p>
+	 * Suspendable methods store their continuation here across yields; embedders should treat this field as internal
+	 * runtime state.
+	 *
+	 * @see org.squiddev.cobalt.unwind.SuspendedTask
+	 */
 	public Object state;
 
 	public final DebugFrame previous;

@@ -38,7 +38,7 @@ import static org.squiddev.cobalt.ValueFactory.*;
  * <p>
  * Almost all API's implemented in {@link LuaTable} are defined and documented in {@link LuaValue}.
  * <p>
- * If a table is needed, the one of the type-checking functions can be used such as {@link #checkTable()} or
+ * If a table is needed, then one of the type-checking functions can be used, such as {@link #checkTable()} or
  * {@link #optTable(LuaTable)}.
  * <p>
  * The main table operations are defined on {@link OperationHelper} and {@link LuaTable}
@@ -50,16 +50,16 @@ import static org.squiddev.cobalt.ValueFactory.*;
  * <li>{@link LuaTable#rawset(LuaValue, LuaValue)}</li>
  * </ul>
  * <p>
- * To iterate over key-value pairs from Java, use
+ * To iterate over key-value pairs from Java, use {@link #next(LuaValue)}:
  * <pre> {@code
- * LuaValue k = LuaValue.NIL;
- * while ( true ) {
- *    Varargs n = table.next(k);
- *    if ( (k = n.arg1()).isnil() )
- *       break;
- *    LuaValue v = n.arg(2)
- *    process( k, v )
- * }}</pre>
+ * LuaValue k = Constants.NIL;
+ * while (true) {
+ *     Varargs n = table.next(k);
+ *     if ((k = n.first()).isNil()) break;
+ *     LuaValue v = n.arg(2);
+ *     // process(k, v)
+ * }
+ * }</pre>
  * <p>
  * As with other types, {@link LuaTable} instances should be constructed via one of the table constructor
  * methods on {@link LuaValue}:
@@ -262,14 +262,14 @@ public final class LuaTable extends LuaValue {
 	 * <p>
 	 * To iterate over all key-value pairs in a table you can use
 	 * <pre> {@code
-	 * LuaValue k = LuaValue.NIL;
-	 * while ( true ) {
-	 *    Varargs n = table.next(k);
-	 *    if ( (k = n.arg1()).isnil() )
-	 *       break;
-	 *    LuaValue v = n.arg(2)
-	 *    process( k, v )
-	 * }}</pre>
+	 * LuaValue k = Constants.NIL;
+	 * while (true) {
+	 *     Varargs n = table.next(k);
+	 *     if ((k = n.first()).isNil()) break;
+	 *     LuaValue v = n.arg(2);
+	 *     // process(k, v)
+	 * }
+	 * }</pre>
 	 *
 	 * @param key {@link LuaInteger} value identifying a key to start from,
 	 *            or {@link Constants#NIL} to start at the beginning

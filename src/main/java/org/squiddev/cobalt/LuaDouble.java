@@ -29,16 +29,14 @@ import cc.tweaked.cobalt.internal.doubles.DoubleToStringConverter;
 /**
  * Extension of {@link LuaNumber} which can hold a Java double as its value.
  * <p>
- * These instance are not instantiated directly by clients, but indirectly
- * via the static functions {@link ValueFactory#valueOf(int)} or {@link ValueFactory#valueOf(double)}
- * functions.  This ensures that values which can be represented as int
- * are wrapped in {@link LuaInteger} instead of {@link LuaDouble}.
+ * These instances are not instantiated directly by clients, but indirectly via the static functions
+ * {@link ValueFactory#valueOf(int)} or {@link ValueFactory#valueOf(double)}. This ensures that values which can be
+ * represented as int are wrapped in {@link LuaInteger} instead of {@link LuaDouble}.
  * <p>
- * Almost all API's implemented in LuaDouble are defined and documented in {@link LuaValue}.
+ * Almost all APIs implemented in LuaDouble are defined and documented in {@link LuaValue}.
  * <p>
- * However the constants {@link #NAN}, {@link #POSINF}, {@link #NEGINF},
- * {@link #JSTR_NAN}, {@link #JSTR_POSINF}, and {@link #JSTR_NEGINF} may be useful
- * when dealing with Nan or Infinite values.
+ * The constants {@link #NAN}, {@link #POSINF}, and {@link #NEGINF} may be useful when dealing with NaN or infinite
+ * values; their string forms are {@code "nan"}, {@code "inf"}, and {@code "-inf"}.
  *
  * @see LuaValue
  * @see LuaNumber

@@ -27,17 +27,16 @@ package org.squiddev.cobalt;
 /**
  * Class to encapsulate varargs values, either as part of a variable argument list, or multiple return values.
  * <p>
- * To construct varargs, use one of the static methods such as
- * {@code LuaValue.varargsOf(LuaValue, LuaValue)}
+ * To construct varargs, use the static factory methods on {@link ValueFactory}, such as
+ * {@link ValueFactory#varargsOf(LuaValue[])} or {@link ValueFactory#varargsOf(LuaValue, Varargs)}.
+ * {@link Constants#NONE} represents an empty argument list.
  * <p>
- * Any LuaValue can be used as a stand-in for Varargs, for both calls and return values.
- * When doing so, nargs() will return 1 and arg1() or arg(1) will return this.
- * This simplifies the case when calling or implementing varargs functions with only
- * 1 argument or 1 return value.
+ * Any {@link LuaValue} can be used as a stand-in for Varargs, for both calls and return values. When doing so,
+ * {@link #count()} returns 1 and {@link #first()} or {@link #arg(int)} with index 1 returns that value. This
+ * simplifies the case when calling or implementing varargs functions with only 1 argument or 1 return value.
  * <p>
- * Varargs can also be derived from other varargs by appending to the front with a call
- * such as  {@code LuaValue.varargsOf(LuaValue, Varargs)}
- * or by taking a portion of the args using {@code Varargs.subargs(int start)}
+ * Varargs can also be derived from other varargs by appending to the front with
+ * {@link ValueFactory#varargsOf(LuaValue, Varargs)}, or by taking a portion with {@link #subargs(int)}.
  *
  * @see ValueFactory#varargsOf(LuaValue[])
  * @see ValueFactory#varargsOf(LuaValue, Varargs)
@@ -54,7 +53,7 @@ public abstract class Varargs {
 	 * Get the n-th argument value (1-based).
 	 *
 	 * @param i the index of the argument to get, 1 is the first argument
-	 * @return Value at position i, or LuaValue.NIL if there is none.
+	 * @return Value at position i, or {@link Constants#NIL} if there is none.
 	 * @see Varargs#first()
 	 * @see Constants#NIL
 	 */
@@ -70,7 +69,7 @@ public abstract class Varargs {
 	/**
 	 * Get the first argument in the list.
 	 *
-	 * @return LuaValue which is first in the list, or LuaValue.NIL if there are no values.
+	 * @return LuaValue which is first in the list, or {@link Constants#NIL} if there are no values.
 	 * @see Varargs#arg(int)
 	 * @see Constants#NIL
 	 */

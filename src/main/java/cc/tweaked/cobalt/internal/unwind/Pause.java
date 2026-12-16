@@ -7,8 +7,14 @@ import java.io.Serial;
 
 /**
  * Wraps a {@link UnwindThrowable}, allowing functions to accumulate state as they unwind.
+ * <p>
+ * This is a runtime contract used by the Gradle build-tools bytecode instrumentation for {@link AutoUnwind} methods
+ * (and the generated suspend/resume wrappers); it is not dead code. It is marked deprecated only because user code
+ * must not reference it directly. Use the public {@link org.squiddev.cobalt.unwind.SuspendedTask} and
+ * {@link org.squiddev.cobalt.unwind.SuspendedFunction} contracts instead.
  *
  * @see AutoUnwind
+ * @see UnwindState
  * @deprecated This should not be referenced from user code.
  */
 @Deprecated

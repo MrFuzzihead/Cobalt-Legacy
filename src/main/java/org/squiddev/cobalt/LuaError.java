@@ -29,15 +29,17 @@ import org.squiddev.cobalt.debug.DebugHelpers;
 import java.io.Serial;
 
 /**
- * RuntimeException that is thrown and caught in response to a lua error.
+ * Checked exception thrown and caught in response to a Lua error.
  * <p>
- * {@link LuaError} is used wherever a lua call to {@code error()}
- * would be used within a script.
+ * {@link LuaError} is used wherever a Lua call to {@code error()} would be used within a script.
  * <p>
- * Since it is an unchecked exception inheriting from {@link RuntimeException},
- * Java method signatures do notdeclare this exception, althoug it can
- * be thrown on almost any luaj Java operation.
- * This is analagous to the fact that any lua script can throw a lua error at any time.
+ * {@link LuaError} extends {@link Exception}, so Java callers must declare or catch it. It can be thrown on almost
+ * any Lua operation, just as any Lua script can raise an error at any time. Errors thrown by Java code inside the
+ * VM may be wrapped as a Lua error (see {@link #wrap(Throwable)}). Use {@link #getValue()} for the original Lua
+ * error value and {@link #fillTraceback(LuaState)} to populate position information.
+ *
+ * @see #wrap(Throwable)
+ * @see #getValue()
  */
 public final class LuaError extends Exception {
 	@Serial
@@ -125,8 +127,8 @@ public final class LuaError extends Exception {
 	}
 
 	/**
-	 * Convert an {@link Throwable} in a {@link LuaError}. This will return the original error if it is some Lua error,
-	 * or a wrapped version otherwise.
+	 * Convert a {@link Throwable} to a {@link LuaError}. This will return the original error if it is a Lua error, or a
+	 * wrapped version otherwise.
 	 *
 	 * @param error The error to convert
 	 * @return The converted error

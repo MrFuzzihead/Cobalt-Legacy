@@ -61,7 +61,7 @@ public final class LuaInteger extends LuaNumber {
 	 * Return a LuaNumber that represents the value provided
 	 *
 	 * @param l long value to represent.
-	 * @return LuaNumber that is eithe LuaInteger or LuaDouble representing l
+	 * @return LuaNumber that is either a LuaInteger or LuaDouble representing l
 	 * @see ValueFactory#valueOf(int)
 	 * @see ValueFactory#valueOf(double)
 	 */

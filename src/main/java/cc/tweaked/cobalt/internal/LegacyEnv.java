@@ -49,7 +49,7 @@ public final class LegacyEnv {
 
 		setEnv(c, env);
 		// We always return true on Lua closures, even if technically this won't do anything, as it ensures somewhat
-		// consistent behaviour.
+		// consistent behavior.
 		return true;
 	}
 }

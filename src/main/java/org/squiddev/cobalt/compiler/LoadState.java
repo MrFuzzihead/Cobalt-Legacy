@@ -35,23 +35,24 @@ import java.io.InputStream;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 
 /**
- * Class to manage loading of {@link Prototype} instances.
+ * Utilities for loading Lua chunks into {@link LuaClosure} instances.
  * <p>
- * The {@link LoadState} class exposes one main function,
- * namely {@link #load(LuaState, InputStream, LuaString, LuaValue)},
- * to be used to load code from a particular input stream.
+ * {@link #load(LuaState, InputStream, LuaString, LuaValue)} compiles or reads the stream with
+ * {@link LuaC#compile(LuaState, InputStream, LuaString)} and creates a closure using the {@link FunctionFactory}
+ * configured on the {@link LuaState}. By default this is
+ * {@link #interpretedFunction(Prototype, LuaValue)}.
  * <p>
- * A simple pattern for loading and executing code is
- * <pre> {@code
- * LuaValue _G = JsePlatform.standardGlobals();
- * LoadState.load( new FileInputStream("main.lua"), "main.lua", _G ).call();
- * } </pre>
- * This should work regardless of which {@link FunctionFactory}
- * has been installed.
- * <p>
- * Prior to loading code, a compiler should be installed.
- * <p>
- * By default, when using {@link CoreLibraries} to construct globals, the {@link LuaC} compiler is installed.
+ * A simple pattern for loading and executing code is:
+ * <pre>{@code
+ * LuaState state = LuaState.builder().build();
+ * CoreLibraries.standardGlobals(state);
+ * try (InputStream in = Files.newInputStream(Path.of("main.lua"))) {
+ *     LuaClosure chunk = LoadState.load(state, in, "main.lua", state.globals());
+ *     LuaThread.runMain(state, chunk);
+ * }
+ * }</pre>
+ * Loading may throw checked {@link CompileException} or {@link LuaError}. Binary chunks additionally require a
+ * {@link BytecodeFormat}, such as {@link LuaBytecodeFormat#instance()}, to be configured on the state.
  *
  * @see FunctionFactory
  * @see LuaClosure
@@ -78,7 +79,7 @@ public final class LoadState {
 	}
 
 	/**
-	 * A basic {@link FunctionFactory} which loads into
+	 * A basic {@link FunctionFactory} which creates an interpreted closure with the given environment.
 	 */
 	public static LuaClosure interpretedFunction(Prototype prototype, LuaValue env) {
 		LuaInterpretedFunction closure = new LuaInterpretedFunction(prototype);
@@ -92,15 +93,16 @@ public final class LoadState {
 	}
 
 	/**
-	 * Load lua in either binary or text form from an input stream.
+	 * Load Lua in either binary or text form from an input stream.
 	 *
-	 * @param state  The current lua state
+	 * @param state  The current Lua state
 	 * @param stream InputStream to read, after having read the first byte already
 	 * @param name   Name to apply to the loaded chunk
 	 * @param env    Environment to load into
-	 * @return {@link Prototype} that was loaded
-	 * @throws IllegalArgumentException If the signature is bac
-	 * @throws CompileException         If the stream cannot be loaded.
+	 * @return {@link LuaClosure} that was loaded
+	 * @throws IllegalArgumentException If the binary chunk signature is invalid
+	 * @throws CompileException         If the stream cannot be loaded
+	 * @throws LuaError                 If reading the stream fails
 	 */
 	public static LuaClosure load(LuaState state, InputStream stream, LuaString name, LuaValue env) throws CompileException, LuaError {
 		return state.compiler.load(LuaC.compile(state, stream, name), env);

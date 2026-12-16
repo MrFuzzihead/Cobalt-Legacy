@@ -115,7 +115,7 @@ private object DefinitionInterpreter : Interpreter<DefinedValue>(ASM9) {
 		value1.type != value2.type -> DefinedValue(UNKNOWN, Definition.Unset)
 		// If the definition is the same, keep it.
 		value1.definition == value2.definition -> value1
-		// Otherwise take the union between the two and create a Phi node. There's some optimisations here to avoid
+		// Otherwise take the union between the two and create a Phi node. There's some optimizations here to avoid
 		// creating new nodes if not needed, but it's otherwise quite simple.
 		else -> DefinedValue(value1.type, merge(value1.definition, value2.definition))
 	}
