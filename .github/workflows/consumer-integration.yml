@@ -37,6 +37,7 @@ jobs:
         with:
           path: cobalt
           ref: ${{ inputs.cobalt_ref || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Check out Computercraft-Legacy
@@ -45,6 +46,7 @@ jobs:
           repository: MrFuzzihead/Computercraft-Legacy
           ref: ${{ inputs.consumer_ref }}
           path: consumer
+          fetch-depth: 0
           token: ${{ github.token }}
           persist-credentials: false
 
