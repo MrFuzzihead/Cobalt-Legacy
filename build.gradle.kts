@@ -339,9 +339,32 @@ tasks.check {
 	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported, verifyInstrumentedClasses)
 }
 
-val benchmark by tasks.registering(JavaExec::class) {
-	description = "Run our benchmarking suite"
+fun JavaExec.configureBenchmarkRunner(mainClassName: String) {
+	val benchmarkProject = project
 
-	classpath(sourceSets.test.map { it.runtimeClasspath })
-	mainClass = "cc.tweaked.cobalt.benchmark.BenchmarkFull"
+	dependsOn(benchmarkProject.tasks.testClasses)
+	javaLauncher = benchmarkProject.javaToolchains.launcherFor(benchmarkProject.java.toolchain)
+	classpath(benchmarkProject.sourceSets.test.map { it.runtimeClasspath })
+	this.mainClass = mainClassName
+	systemProperty("benchmark.filter", benchmarkProject.providers.gradleProperty("benchmarkFilter").getOrElse(""))
+	systemProperty("benchmark.result", benchmarkProject.providers.gradleProperty("benchmarkResult").getOrElse(""))
+	systemProperty("benchmark.prof", benchmarkProject.providers.gradleProperty("benchmarkProf").getOrElse(""))
+}
+
+val benchmarkFast by tasks.registering(JavaExec::class) {
+	description = "Run the bounded fast JMH benchmark suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFast")
+}
+
+val benchmarkFull by tasks.registering(JavaExec::class) {
+	description = "Run the full JMH benchmark suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFull")
+}
+
+val benchmark by tasks.registering(JavaExec::class) {
+	description = "Run our full benchmarking suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFull")
 }

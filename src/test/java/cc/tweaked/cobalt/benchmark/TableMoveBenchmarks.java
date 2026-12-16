@@ -1,0 +1,88 @@
+package cc.tweaked.cobalt.benchmark;
+
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.TearDown;
+import org.openjdk.jmh.infra.Blackhole;
+import org.squiddev.cobalt.LuaError;
+
+/**
+ * Benchmarks {@code table.move} for array copies, overlapping moves, and cross-table moves.
+ */
+@State(Scope.Thread)
+public class TableMoveBenchmarks {
+	private LuaProgram sameTableArray;
+	private LuaProgram overlapForward;
+	private LuaProgram overlapBackward;
+	private LuaProgram crossTable;
+
+	@Setup
+	public void setup() throws Exception {
+		String preamble = """
+			local t = {}
+			for i = 1, 128 do t[i] = i * 3 end
+			local src = {}
+			for i = 1, 128 do src[i] = i * 3 end
+			local dst = {}
+			local total = 0
+			""";
+		sameTableArray = LuaProgram.create(preamble + """
+			for r = 1, 100 do
+				table.move(t, 1, 64, 65)
+				total = total + t[65]
+			end
+			return total
+			""");
+		overlapForward = LuaProgram.create(preamble + """
+			for r = 1, 100 do
+				table.move(t, 1, 64, 17)
+				total = total + t[17]
+			end
+			return total
+			""");
+		overlapBackward = LuaProgram.create(preamble + """
+			for r = 1, 100 do
+				table.move(t, 17, 80, 1)
+				total = total + t[1]
+			end
+			return total
+			""");
+		crossTable = LuaProgram.create(preamble + """
+			for r = 1, 100 do
+				table.move(src, 1, 64, 1, dst)
+				total = total + dst[64]
+			end
+			return total
+			""");
+	}
+
+	@TearDown
+	public void tearDown() {
+		if (sameTableArray != null) sameTableArray.close();
+		if (overlapForward != null) overlapForward.close();
+		if (overlapBackward != null) overlapBackward.close();
+		if (crossTable != null) crossTable.close();
+	}
+
+	@Benchmark
+	public void moveArraySameTable(Blackhole bh) throws LuaError {
+		bh.consume(sameTableArray.run());
+	}
+
+	@Benchmark
+	public void moveOverlapForward(Blackhole bh) throws LuaError {
+		bh.consume(overlapForward.run());
+	}
+
+	@Benchmark
+	public void moveOverlapBackward(Blackhole bh) throws LuaError {
+		bh.consume(overlapBackward.run());
+	}
+
+	@Benchmark
+	public void moveCrossTable(Blackhole bh) throws LuaError {
+		bh.consume(crossTable.run());
+	}
+}

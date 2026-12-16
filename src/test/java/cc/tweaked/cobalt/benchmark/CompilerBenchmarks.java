@@ -1,0 +1,89 @@
+package cc.tweaked.cobalt.benchmark;
+
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.infra.Blackhole;
+import org.squiddev.cobalt.LuaState;
+import org.squiddev.cobalt.compiler.LuaC;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Compiler benchmarks using fixed generated chunks with identifier-, string-, number-, and comment-heavy source.
+ */
+@State(Scope.Thread)
+public class CompilerBenchmarks {
+	private LuaState state;
+	private byte[] identifierHeavy;
+	private byte[] stringHeavy;
+	private byte[] numberHeavy;
+	private byte[] commentHeavy;
+
+	@Setup
+	public void setup() {
+		state = new LuaState();
+
+		StringBuilder identifiers = new StringBuilder();
+		for (int i = 0; i < 400; i++) {
+			identifiers.append("identifier_").append(i).append(" = identifier_").append(i + 1)
+				.append(" + identifier_").append(i + 2).append('\n');
+		}
+		identifierHeavy = identifiers.toString().getBytes(StandardCharsets.UTF_8);
+
+		StringBuilder strings = new StringBuilder("return {\n");
+		for (int i = 0; i < 200; i++) {
+			strings.append("\"string_literal_value_").append(i).append("\",\n");
+		}
+		strings.append("}\n");
+		stringHeavy = strings.toString().getBytes(StandardCharsets.UTF_8);
+
+		StringBuilder numbers = new StringBuilder("return {\n");
+		for (int i = 0; i < 200; i++) {
+			switch (i % 5) {
+				case 0 -> numbers.append(i).append(",\n");
+				case 1 -> numbers.append(i).append(".125,\n");
+				case 2 -> numbers.append("1.").append(i).append("e-10,\n");
+				case 3 -> numbers.append("0x").append(Integer.toHexString(0x1000 + i)).append(",\n");
+				default -> numbers.append("-").append(i * 1000 + 7).append(",\n");
+			}
+		}
+		numbers.append("}\n");
+		numberHeavy = numbers.toString().getBytes(StandardCharsets.UTF_8);
+
+		StringBuilder comments = new StringBuilder();
+		for (int i = 0; i < 200; i++) {
+			comments.append("--[[ block comment line ").append(i).append(" with some text for the lexer ]]\n");
+			comments.append("local v = ").append(i).append(" -- trailing comment ").append(i).append('\n');
+			comments.append("v = v + 1\n");
+		}
+		comments.append("return v\n");
+		commentHeavy = comments.toString().getBytes(StandardCharsets.UTF_8);
+	}
+
+	private void compile(byte[] source, Blackhole bh) throws Exception {
+		bh.consume(LuaC.compile(state, new ByteArrayInputStream(source), "=benchmark-generator"));
+	}
+
+	@Benchmark
+	public void identifierHeavy(Blackhole bh) throws Exception {
+		compile(identifierHeavy, bh);
+	}
+
+	@Benchmark
+	public void stringHeavy(Blackhole bh) throws Exception {
+		compile(stringHeavy, bh);
+	}
+
+	@Benchmark
+	public void numberHeavy(Blackhole bh) throws Exception {
+		compile(numberHeavy, bh);
+	}
+
+	@Benchmark
+	public void commentHeavy(Blackhole bh) throws Exception {
+		compile(commentHeavy, bh);
+	}
+}

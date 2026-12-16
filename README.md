@@ -61,6 +61,45 @@ For example:
 ./gradlew assemble -PcobaltVersion=0.9.9 --no-daemon
 ```
 
+## Benchmarks
+
+A repository-local JMH benchmark harness lives in `src/test/java/cc/tweaked/cobalt/benchmark` and is not part of
+`test`/`check` or any CI timing gate. It covers call-heavy and numeric loops, `OperationHelper` arithmetic, number
+formatting, tables (lookup, churn, metatable caches, `table.move`, `table.sort`), strings and patterns, compiler
+inputs, interpreter hook/interrupt overhead, and the representative Lua scripts under `src/test/resources/perf`.
+
+Run the bounded fast suite during development:
+
+```bash
+./gradlew benchmarkFast --no-daemon
+```
+
+Target a single benchmark class or method with a plain substring filter or regex (comma-separated filters are
+supported):
+
+```bash
+./gradlew benchmarkFast -PbenchmarkFilter=FibLoop --no-daemon
+./gradlew benchmarkFast -PbenchmarkFilter="cc\\.tweaked\\.cobalt\\.benchmark\\.TableSortBenchmarks\\..*" --no-daemon
+```
+
+Run the full suite with either command:
+
+```bash
+./gradlew benchmark --no-daemon
+./gradlew benchmarkFull --no-daemon
+```
+
+All three tasks use the Java 17 toolchain and write JSON results under `build/reports/benchmarks/` (`fast.json` and
+`full.json` by default). Optional Gradle properties:
+
+- `-PbenchmarkFilter=...` selects benchmark classes or methods (comma-separated fragments or regex).
+- `-PbenchmarkResult=build/reports/benchmarks/custom.json` overrides the JSON result path.
+- `-PbenchmarkProf=gc` adds the JMH GC profiler.
+
+Local benchmark numbers are highly sensitive to hardware, JVM warmup, background load, and noise, so treat them as
+relative comparisons on the same machine rather than absolute figures. Production performance validation belongs in
+ComputerCraft-Legacy rather than in this repository.
+
 ## Using Cobalt-Legacy in another project
 
 ### Via JitPack
