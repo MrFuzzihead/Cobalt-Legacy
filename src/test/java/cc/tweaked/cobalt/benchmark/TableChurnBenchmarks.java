@@ -8,6 +8,8 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.infra.Blackhole;
 import org.squiddev.cobalt.Constants;
 import org.squiddev.cobalt.LuaError;
+import org.squiddev.cobalt.LuaState;
+import org.squiddev.cobalt.OperationHelper;
 import org.squiddev.cobalt.LuaTable;
 import org.squiddev.cobalt.LuaValue;
 import org.squiddev.cobalt.ValueFactory;
@@ -24,11 +26,13 @@ public class TableChurnBenchmarks {
 
 	private LuaTable updateTable;
 	private LuaTable deleteTable;
+	private LuaState state;
 	private LuaTable mixedTable;
 	private LuaValue[] mixedKeys;
 
 	@Setup(Level.Trial)
 	public void setup() throws LuaError {
+		state = LuaState.builder().build();
 		updateTable = new LuaTable();
 		deleteTable = new LuaTable();
 		for (int i = 1; i <= SIZE; i++) {
@@ -69,6 +73,14 @@ public class TableChurnBenchmarks {
 	public void rawsetUpdateExisting(Blackhole bh) {
 		for (int round = 0; round < 8; round++) {
 			for (int i = 1; i <= SIZE; i++) updateTable.rawset(i, ValueFactory.valueOf(round + i));
+		}
+		bh.consume(updateTable);
+	}
+
+	@Benchmark
+	public void operationSetExisting(Blackhole bh) throws Throwable {
+		for (int round = 0; round < 8; round++) {
+			for (int i = 1; i <= SIZE; i++) OperationHelper.setTable(state, updateTable, i, ValueFactory.valueOf(round + i));
 		}
 		bh.consume(updateTable);
 	}

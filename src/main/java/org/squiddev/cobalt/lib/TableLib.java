@@ -35,7 +35,6 @@ import org.squiddev.cobalt.function.LuaFunction;
 import org.squiddev.cobalt.function.RegisteredFunction;
 
 import java.util.Arrays;
-import java.util.Comparator;
 
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
@@ -306,12 +305,6 @@ public final class TableLib {
 
 	// "sort" (table [, comp]) -> void
 	private static class Sort {
-		private static final Comparator<LuaValue> NUMBER_ORDER = (a, b) -> {
-			double left = a.toDouble(), right = b.toDouble();
-			return left < right ? -1 : left > right ? 1 : 0;
-		};
-
-		private static final Comparator<LuaValue> STRING_ORDER = (a, b) -> ((LuaString) a).compareTo((LuaString) b);
 
 		private static Varargs sort(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable {
 			LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
@@ -332,44 +325,28 @@ public final class TableLib {
 		}
 
 		/**
-		 * Sort plain tables containing only numbers or only strings without going through the yielding path. If the
-		 * table contains duplicate values, fall back to the heap sort so tie ordering is unchanged.
+		 * Sort plain tables containing only integer values using a primitive sort without going through the yielding
+		 * path. If the table contains duplicates, fall back to the heap sort so tie ordering is unchanged.
 		 */
 		private static boolean tryFastSort(LuaTable table, int n) {
-			LuaValue first = table.rawget(1);
-			final Comparator<LuaValue> order;
-			final boolean strings;
-			if (first instanceof LuaString) {
-				order = STRING_ORDER;
-				strings = true;
-			} else if (first instanceof LuaNumber) {
-				if (Double.isNaN(first.toDouble())) return false;
-				order = NUMBER_ORDER;
-				strings = false;
-			} else {
-				return false;
-			}
-
 			LuaValue[] values = new LuaValue[n];
-			values[0] = first;
-			for (int i = 1; i < n; i++) {
+			long[] keys = new long[n];
+			for (int i = 0; i < n; i++) {
 				LuaValue value = table.rawget(i + 1);
-				if (strings) {
-					if (!(value instanceof LuaString)) return false;
-				} else {
-					if (!(value instanceof LuaNumber) || Double.isNaN(value.toDouble())) return false;
-				}
+				if (!(value instanceof LuaInteger integer)) return false;
 				values[i] = value;
+				// Signed integer value in the high bits, original index in the low bits.
+				keys[i] = ((long) integer.intValue() << 32) | i;
 			}
 
-			Arrays.sort(values, order);
+			Arrays.sort(keys);
 
-			// Equal values can be reordered by TimSort differently to heapSort. Fall back in that case.
+			// Equal values can be reordered by Arrays.sort differently to heapSort. Fall back in that case.
 			for (int i = 1; i < n; i++) {
-				if (order.compare(values[i - 1], values[i]) == 0) return false;
+				if ((int) (keys[i - 1] >> 32) == (int) (keys[i] >> 32)) return false;
 			}
 
-			for (int i = 0; i < n; i++) table.rawset(i + 1, values[i]);
+			for (int i = 0; i < n; i++) table.rawset(i + 1, values[(int) keys[i]]);
 			return true;
 		}
 

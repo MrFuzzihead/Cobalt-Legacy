@@ -75,7 +75,6 @@ public final class LuaTable extends LuaValue {
 	private static final Object[] EMPTY_ARRAY = new Object[0];
 	private static final int[] EMPTY_NEXT = new int[0];
 	private static final CachedMetamethod[] CACHED_METAMETHODS = CachedMetamethod.values();
-	private static final ThreadLocal<int[]> REHASH_SCRATCH = ThreadLocal.withInitial(() -> new int[32]);
 
 	private Object[] array = EMPTY_ARRAY;
 
@@ -526,10 +525,7 @@ public final class LuaTable extends LuaValue {
 	private void rehash(LuaValue extraKey, boolean mode) {
 		if (weakValues) dropWeakArrayValues();
 
-		// The scratch array is only read before resize(...), and resize is the only path which can
-		// re-enter rehash (through rawset when relocating entries), so sharing it per-thread is safe.
-		int[] nums = REHASH_SCRATCH.get(); // Counts for various functions
-		Arrays.fill(nums, 0);
+		int[] nums = new int[32]; // Counts for various functions
 		int arraySize = 0; // Optimal size for array part
 		int arrayCount = numUseArray(nums); // Number of keys in the array part
 		int totalCount = arrayCount; // Number of values in total
@@ -648,12 +644,14 @@ public final class LuaTable extends LuaValue {
 		values[slot] = weakValues ? weaken(value) : value;
 
 		int flags = metatableFlags;
-		Object slotKey = keys[slot];
-		if (flags != 0 && slotKey instanceof LuaString key) {
-			for (int i = 0; i < CACHED_METAMETHODS.length; i++) {
-				if (key.equals(CACHED_METAMETHODS[i].getKey())) {
-					metatableFlags = flags & ~(1 << i);
-					return;
+		if (flags != 0) {
+			Object slotKey = keys[slot];
+			if (slotKey instanceof LuaString key) {
+				for (int i = 0; i < CACHED_METAMETHODS.length; i++) {
+					if (key.equals(CACHED_METAMETHODS[i].getKey())) {
+						metatableFlags = flags & ~(1 << i);
+						return;
+					}
 				}
 			}
 		}
