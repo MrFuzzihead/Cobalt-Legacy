@@ -236,7 +236,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 *
 	 * @return The length in bytes.
 	 */
-		public int length() {
+	public int length() {
 		return length;
 	}
 
@@ -346,7 +346,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param length  The number of bytes to compare.
 	 * @return Whether the ranges are equal.
 	 */
-		public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
+	public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
 		return equals(a.bytes(), a.offset + aOffset, b.bytes(), b.offset + bOffset, length);
 	}
 
@@ -378,7 +378,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param length     The substring length.
 	 * @return The substring.
 	 */
-		public LuaString substringOfLen(int beginIndex, int length) {
+	public LuaString substringOfLen(int beginIndex, int length) {
 		return valueOf(bytes(), offset + beginIndex, length);
 	}
 
@@ -389,7 +389,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param endIndex   The exclusive end index.
 	 * @return The substring.
 	 */
-		public LuaString substringOfEnd(int beginIndex, int endIndex) {
+	public LuaString substringOfEnd(int beginIndex, int endIndex) {
 		return valueOf(bytes(), offset + beginIndex, endIndex - beginIndex);
 	}
 
@@ -399,7 +399,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param beginIndex The start index.
 	 * @return The substring.
 	 */
-		public LuaString substring(int beginIndex) {
+	public LuaString substring(int beginIndex) {
 		if (beginIndex < 0 || beginIndex > length) throw new IndexOutOfBoundsException();
 		return valueOf(bytes(), offset + beginIndex, length - beginIndex);
 	}
@@ -410,7 +410,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param index The byte index.
 	 * @return The byte at that index.
 	 */
-		public byte byteAt(int index) {
+	public byte byteAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return bytes()[offset + index];
 	}
@@ -421,7 +421,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param index The byte index.
 	 * @return The unsigned byte value.
 	 */
-		public int charAt(int index) {
+	public int charAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return Byte.toUnsignedInt(bytes()[offset + index]);
 	}
@@ -432,7 +432,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @param character The byte to check.
 	 * @return Whether the first byte matches.
 	 */
-		public boolean startsWith(byte character) {
+	public boolean startsWith(byte character) {
 		return length != 0 && byteAt(0) == character;
 	}
 

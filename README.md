@@ -47,6 +47,42 @@ without dropping source classes. `assemble` builds the main, sources, and Javado
 The instrumentation step is required: plain `compileJava` output in `build/classes/uninstrumentedJava/main` is
 **not** the runtime artifact. Do not skip `instrumentJava` when packaging classes.
 
+### Testing, fuzzing, and conformance
+
+The normal `test` task runs the JUnit Java tests, the Lua `spec/` suite, selected upstream Lua 5.1 and Lua 5.3
+assertion suites, golden compare/bytecode fixtures, coroutine tests, and deterministic seeded property tests:
+
+- `SeededNumericRoundTripPropertyTest` checks seeded finite double bit patterns through formatting,
+  parsing, and Lua `tonumber` round trips, plus special-value canonical strings.
+- `SeededExpressionPropertyTest` generates bounded Lua arithmetic/boolean programs and compares deterministic
+  execution against Java-evaluated expected values.
+- `SeededBytecodeMutationPropertyTest` mutates/truncates a valid binary chunk with fixed seeds and requires every
+  mutant to either load or fail with a Lua compile error, never an unchecked Java exception.
+
+Selected Lua 5.3 fixtures are documented with their upstream provenance and exclusion rationale in
+[`src/test/resources/assert/lua5.3/README.md`](src/test/resources/assert/lua5.3/README.md).
+
+A diagnostic differential conformance run is available manually via `.github/workflows/conformance.yml` or locally:
+
+```bash
+bash scripts/differential-conformance.sh
+# or select interpreters explicitly:
+LUA_BINARIES="lua5.2 lua5.3 lua5.4" bash scripts/differential-conformance.sh
+```
+
+It runs `spec/_run.lua` and the compare fixtures against available system Lua interpreters, writing logs and unified
+diffs under `build/conformance/`. It is intentionally non-blocking/diagnostic: missing interpreters are skipped,
+version differences are expected, and the script always exits zero rather than acting as a merge gate.
+
+Other optional manual workflows:
+
+- `.github/workflows/benchmarks.yml` runs a fast/full benchmark suite and uploads JMH JSON results.
+- `.github/workflows/consumer-integration.yml` publishes a local Cobalt snapshot and uses
+  `scripts/consumer-integration.sh` to compile Computercraft-Legacy main/test sources against it. It catches
+  API/classpath breaks only (not a full consumer test/shading run) and restores the consumer checkout on exit.
+
+The `javadoc` task builds with no warnings.
+
 ### Version selection
 
 The project version is resolved in this order:
@@ -90,7 +126,9 @@ Run the full suite with either command:
 ```
 
 All three tasks use the Java 17 toolchain and write JSON results under `build/reports/benchmarks/` (`fast.json` and
-`full.json` by default). Optional Gradle properties:
+`full.json` by default). A manual `workflow_dispatch` workflow (`.github/workflows/benchmarks.yml`) can run the
+fast/full suite in CI and upload the JSON artifact; benchmarks remain absent from normal push/PR CI and checks.
+Optional Gradle properties:
 
 - `-PbenchmarkFilter=...` selects benchmark classes or methods (comma-separated fragments or regex).
 - `-PbenchmarkResult=build/reports/benchmarks/custom.json` overrides the JSON result path.

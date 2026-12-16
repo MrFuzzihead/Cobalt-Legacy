@@ -9,9 +9,10 @@ under `src/test/resources/lua5.3/`.
 
 The original scripts carry `$Id` headers from the Lua 5.3 test suite and refer
 to the copyright notice in `all.lua`. The Lua test suite is Copyright (C)
-1994-2016 Lua.org, PUC-Rio and is distributed under the MIT license included
-in `all.lua` and in this repository's `LICENSE` file. The scripts are
-unmodified except where noted below.
+1994-2016 Lua.org, PUC-Rio and is distributed under the MIT license; the
+upstream `all.lua` (not copied into this fixture directory) contains the test
+suite's license notice, and this repository's root `LICENSE` file contains the
+project license. The scripts are unmodified except where noted below.
 
 ## Included fixtures
 

@@ -201,7 +201,7 @@ public final class LuaTable extends LuaValue {
 	 *
 	 * @return The table length.
 	 */
-		public int length() {
+	public int length() {
 		int a = array.length;
 		/*
 		 * Array cannot contain nil value, except if that array is statically allocated
@@ -775,7 +775,7 @@ public final class LuaTable extends LuaValue {
 	 * @param search The key to look up.
 	 * @return The stored value, or {@link Constants#NIL}.
 	 */
-		public LuaValue rawget(int search) {
+	public LuaValue rawget(int search) {
 		if (search > 0 && search <= array.length) {
 			return strengthen(array[search - 1]);
 		} else if (keys.length == 0) {
@@ -798,7 +798,7 @@ public final class LuaTable extends LuaValue {
 	 * @param search The key to look up.
 	 * @return The stored value, or {@link Constants#NIL}.
 	 */
-		public LuaValue rawget(LuaValue search) {
+	public LuaValue rawget(LuaValue search) {
 		search = normalizeKey(search);
 		if (search instanceof LuaInteger i) return rawget(i.intValue());
 
@@ -812,7 +812,7 @@ public final class LuaTable extends LuaValue {
 	 * @param search The metamethod to look up.
 	 * @return The stored value, or {@link Constants#NIL}.
 	 */
-		public LuaValue rawget(CachedMetamethod search) {
+	public LuaValue rawget(CachedMetamethod search) {
 		int flag = 1 << search.ordinal();
 		if ((metatableFlags & flag) != 0) return NIL;
 
@@ -919,7 +919,7 @@ public final class LuaTable extends LuaValue {
 	 * @param key   The key to set.
 	 * @param value The value to store.
 	 */
-		public void rawset(int key, LuaValue value) {
+	public void rawset(int key, LuaValue value) {
 		rawset(key, value, null);
 	}
 
@@ -951,7 +951,7 @@ public final class LuaTable extends LuaValue {
 	 * @param value The value to store.
 	 * @throws LuaError If the key is nil or NaN.
 	 */
-		public void rawset(LuaValue key, LuaValue value) throws LuaError {
+	public void rawset(LuaValue key, LuaValue value) throws LuaError {
 		if (key.isNil()) throw new LuaError("table index is nil");
 		if (key instanceof LuaDouble d && Double.isNaN(d.doubleValue())) throw new LuaError("table index is NaN");
 		rawsetImpl(key, value);
@@ -963,7 +963,7 @@ public final class LuaTable extends LuaValue {
 	 * @param key   The key to set.
 	 * @param value The value to store.
 	 */
-		public void rawsetImpl(LuaValue key, LuaValue value) {
+	public void rawsetImpl(LuaValue key, LuaValue value) {
 		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) {
 			rawset(keyI.intValue(), value, key);

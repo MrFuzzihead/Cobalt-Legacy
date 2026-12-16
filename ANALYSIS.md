@@ -425,7 +425,7 @@ Findings below are grouped by severity; all top items were checked against the c
 2. **Safety/correctness sprint:** fix `BytecodeLoader` validation, `table.create`/`table.unpack`/`utf8.codepoint` limits, `gsub` yield state, `LuaThread` error cleanup, `DebugState.shrinkStackIfError`, `string.format` non-finite handling, negative zero, `bit32.arshift`, `string.pack`, hex exponent overflow, and resumed comparison/concat paths; add regression tests for each.
 3. **Build hygiene (completed in section 12):** fix checker output directory, explicit instrumentation cleanup, build-tools `Main-Class`/unused deps, javadoc jar/reproducible archives/POM metadata, gradle.properties config cache.
 4. **Testing and refactor pass (completed in section 14):** cover interrupt/unwind/debug/compiler-error/resource-limit paths; parameterize fixture discovery; split duplicate test resources; extract `OperationHelper` error helper and `LuaInterpreter` resume helpers; fix stale Javadocs/spelling.
-5. **Later:** performance work (completed in section 15: stack pooling, FORLOOP/arithmetic fast paths, formatting/table/string/pattern/lexer work, plus a repo-local JMH harness), persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
+5. **Later:** performance work (completed in section 15: stack pooling, FORLOOP/arithmetic fast paths, formatting/table/string/pattern/lexer work, plus a repo-local JMH harness); testing and documentation P2 polish (completed in section 16); persistence/memory-accounting/5.3-test branches, sandbox budgets, source maps, optional Java 8 secondary artifact, consumer integration test against `Computercraft-Legacy`.
 
 ---
 
@@ -615,3 +615,36 @@ Every candidate was checked against the current tree before implementation.
 - Dropped experiments are documented above: hook hoisting/version cache, pattern batching/step budget, rope cursor, rehash scratch, `setNodeVector`/hash changes, and broad arithmetic changes for `div`/`mod`/`pow`. New helper APIs live only in the non-exported `cc.tweaked.cobalt.internal.*` package; exported public behavior/API was left unchanged (aside from the intentional `LuaInteger` cache identity widening).
 - `table.move` cross-table still uses raw per-element access rather than `System.arraycopy` (private storage in another package); same-table arraycopy is retained. String/comparator/non-integer sort paths still use the original yielding heap sort.
 - `Bignum` arithmetic still delegates to mutable `BigInteger`; only allocation hot spots/scratch were reduced. `LuaDouble` still allocates one parse `String` for the precision-roundtrip check because `Double.parseDouble` requires a `String`.
+
+
+---
+
+## 16. Implementation notes: testing and documentation P2 polish
+
+**Branch:** `fix/runtime-hardening` (stacked on section 15). Scope was section 4.3 P2 and the remaining documentation polish. No production feature work or runtime behavior changes were added.
+
+### Testing and CI polish
+
+- **Lua 5.3 fixture selection:** ported `vararg.lua` from `upstream/feature/lua-tests` commit `92d81fa` into `src/test/resources/assert/lua5.3/` alongside the existing `db.lua`, `nextvar.lua`, and `tpack.lua`; evaluated the remaining upstream files and documented concrete exclusion reasons (unsupported Lua 5.3 syntax/semantics, C API/interpreter harness, version-specific diagnostics) in `src/test/resources/assert/lua5.3/README.md`. `AssertTests.lua53` discovery guard now requires all four fixtures.
+- **Differential conformance:** added `scripts/differential-conformance.sh` and manual `.github/workflows/conformance.yml` (`workflow_dispatch`, non-blocking/continue-on-error). It tests available system `lua5.2`/`lua5.3`/`lua5.4`/`lua` binaries against `spec/_run.lua` and `compare` fixtures, stages `args.lua` for legacy `package.path` resolution, runs fixtures in isolated temporary work directories, writes logs/diffs to `build/conformance/`, and skips missing interpreters while always exiting 0. Validated script syntax and graceful missing-interpreter behavior locally; it is diagnostic and not a merge gate.
+- **Seeded fuzz/property tests:** added `SeededNumericRoundTripPropertyTest` (4,208 finite double patterns plus NaN/special strings; bitwise round trips through direct parser and Lua `tonumber`), `SeededExpressionPropertyTest` (400 generated arithmetic/boolean programs compared to Java expectations and checked for bitwise deterministic reruns), and `SeededBytecodeMutationPropertyTest` (450 deterministic mutations/truncations/header/count corruptions required to compile or throw only `CompileException`/`LuaError`). Fixed seeds, @Timeout, no skipped tests, total added test time ~0.1s.
+- **CI workflows:** added manual `.github/workflows/benchmarks.yml` (fast/full suite choice, optional filter/GC profiler, Java 17, uploads JMH JSON) and `.github/workflows/consumer-integration.yml` plus `scripts/consumer-integration.sh` (publishes a local Cobalt snapshot, temporarily patches CC-Legacy's Cobalt coordinate/repositories, runs `compileJava compileTestJava`, restores consumer files on exit). Script validates version/tasks safely and was tested with a stub consumer; YAML parsed successfully, wrappers/scripts syntax-checked, and local publish of `0.9.9-local` succeeded. Consumer CI is optional/manual and compile-only (does not run CC-Legacy tests or shading).
+
+### Documentation polish
+
+- Removed all Javadoc/compiler warnings from the main source: **0 warnings / 0 errors** on `./gradlew javadoc --rerun-tasks --no-daemon --console=plain`. Added accurate Javadocs to public classes/methods/fields/constructors and package/module declarations across 64 files, including explicit no-arg constructors preserving existing implicit public constructor signatures (`LuaState.Builder`, `VarArgFunction`, `ResumableVarArgFunction`, `LuaClosure`) and narrow compiler suppression annotations for existing intentional fallthrough/unchecked code. No runtime behavior changes.
+- Updated README with testing/fuzzing/conformance/CI workflow documentation and links to Lua 5.3 fixture provenance; corrected provenance wording that `all.lua` is upstream-only rather than copied locally.
+- Public API behavior remains unchanged (new explicit constructors are signature-equivalent to prior implicit constructors); scripts are executable in git index.
+
+### Verification
+
+- `./gradlew clean build --no-daemon`: **784 tests, 0 failures, 46 expected LuaSpec pending skips**; Checker Framework (`checkerDoubles` + `checkerNonNull`), JaCoCo floor (**96.4% line / 82.9% branch**), `verifyInstrumentedClasses` (**195 classes: 172 source, 23 generated; Java 61**), Javadoc/Javadoc jar, and configuration cache all pass.
+- `./gradlew javadoc --rerun-tasks --no-daemon`: **0 warnings, 0 errors**.
+- `.github/workflows/{conformance,benchmarks,consumer-integration}.yml`: parsed with PyYAML; only `workflow_dispatch` triggers, expected inputs/permissions, no PR timing gate. `scripts/differential-conformance.sh` and `scripts/consumer-integration.sh` pass `bash -n`; differential script exits 0 with missing interpreters and writes `build/conformance/summary.txt`; consumer script verified against a stub consumer and local publish `0.9.9-local`.
+- No root scratch files left; `git diff --check` clean; all work local on `fix/runtime-hardening` with no PR opened.
+
+### Intentional residuals
+
+- Differential conformance remains diagnostic only and is expected to report differences against system Lua versions; selected Lua 5.3 fixtures exclude unsupported syntax/harness files rather than patching Cobalt semantics.
+- Consumer integration is compile-only/manual and depends on the public Computercraft-Legacy `main` layout; full consumer tests/game runtime remain outside this repository.
+- Local system Lua interpreters are not installed on this Windows machine, so the differential script's actual interpreter results remain a CI/manual diagnostic rather than locally verified conformance results.
