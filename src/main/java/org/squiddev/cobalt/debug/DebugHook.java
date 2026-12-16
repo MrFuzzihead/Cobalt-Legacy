@@ -35,10 +35,15 @@ import static org.squiddev.cobalt.ValueFactory.valueOf;
  * A basic method for registering for debug hooks
  */
 public interface DebugHook {
+	/** Hook name passed when entering a function. */
 	LuaString CALL = valueOf("call");
+	/** Hook name passed when the current line changes. */
 	LuaString LINE = valueOf("line");
+	/** Hook name passed after a count of instructions. */
 	LuaString COUNT = valueOf("count");
+	/** Hook name passed when returning from a function. */
 	LuaString RETURN = valueOf("return");
+	/** Hook name passed for tail returns. */
 	LuaString TAILRETURN = valueOf("tail return");
 
 	/**

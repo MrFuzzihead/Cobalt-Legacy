@@ -52,6 +52,9 @@ public final class DebugLib {
 	private static final LuaString C = valueOf("C");
 	private static final LuaString C_SHORT_SOURCE = valueOf("[C]");
 	private static final LuaString C_SOURCE = valueOf("=[C]");
+	/**
+	 * The placeholder name used when an object cannot be named.
+	 */
 	public static final LuaString QMARK = valueOf("?");
 	private static final LuaString EXTERNAL_HOOK = valueOf("external hook");
 
@@ -74,6 +77,12 @@ public final class DebugLib {
 	private DebugLib() {
 	}
 
+	/**
+	 * Register the debug library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LibFunction.setGlobalLibrary(state, "debug", RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.ofV("debug", DebugLib::debug),

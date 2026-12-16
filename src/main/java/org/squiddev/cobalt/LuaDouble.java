@@ -99,6 +99,12 @@ public final class LuaDouble extends LuaNumber {
 	 */
 	private final double v;
 
+	/**
+	 * Convert a double to a {@link LuaNumber}, using an integer representation when lossless.
+	 *
+	 * @param d The value to convert.
+	 * @return The corresponding Lua number.
+	 */
 	public static LuaNumber valueOf(double d) {
 		// Preserve negative zero; it is a distinct IEEE value and is lost by the integer fast path.
 		if (d == 0.0 && Double.doubleToRawLongBits(d) != 0) return new LuaDouble(d);
@@ -118,6 +124,11 @@ public final class LuaDouble extends LuaNumber {
 		return Double.hashCode(v);
 	}
 
+	/**
+	 * Get the value as a double.
+	 *
+	 * @return The double value.
+	 */
 	public double doubleValue() {
 		return v;
 	}

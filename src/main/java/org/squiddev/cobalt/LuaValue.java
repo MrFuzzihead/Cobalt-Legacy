@@ -94,6 +94,11 @@ import static org.squiddev.cobalt.Constants.*;
 public abstract class LuaValue extends Varargs {
 	private final int type;
 
+	/**
+	 * Create a Lua value of the given type.
+	 *
+	 * @param type The type tag.
+	 */
 	protected LuaValue(int type) {
 		this.type = type;
 	}

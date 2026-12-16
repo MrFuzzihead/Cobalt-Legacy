@@ -25,12 +25,24 @@ public class SystemBaseLib {
 	private final InputStream in;
 	private final PrintStream out;
 
+	/**
+	 * Create a new system base library.
+	 *
+	 * @param resources The resource loader used for loading files.
+	 * @param in        The standard input stream.
+	 * @param out       The standard output stream.
+	 */
 	public SystemBaseLib(ResourceLoader resources, InputStream in, PrintStream out) {
 		this.resources = resources;
 		this.in = in;
 		this.out = out;
 	}
 
+	/**
+	 * Register the system globals in the given state.
+	 *
+	 * @param state The Lua state to register the globals in.
+	 */
 	public void add(LuaState state) {
 		RegisteredFunction.bind(state.globals(), new RegisteredFunction[]{
 			RegisteredFunction.of("collectgarbage", SystemBaseLib::collectgarbage),
@@ -111,8 +123,9 @@ public class SystemBaseLib {
 	/**
 	 * Load from a named file, returning the chunk or nil,error of can't load
 	 *
-	 * @param state    The current lua state
-	 * @param filename Name of the file
+	 * @param state     The current lua state
+	 * @param resources The resource loader to read the file from
+	 * @param filename  Name of the file
 	 * @return Varargs containing chunk, or NIL,error-text on error
 	 */
 	public static Varargs loadFile(LuaState state, ResourceLoader resources, String filename) {

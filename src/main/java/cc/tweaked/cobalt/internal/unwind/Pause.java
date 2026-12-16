@@ -22,9 +22,17 @@ public class Pause extends Throwable {
 	@Serial
 	private static final long serialVersionUID = -398434492393581558L;
 
+	/** The state at which execution should resume. */
 	public final UnwindState resumeAt;
+	/** The current unwinding state. */
 	public Object state;
 
+	/**
+	 * Create a new pause wrapping an unwind cause.
+	 *
+	 * @param cause    The cause of the unwind.
+	 * @param resumeAt The state at which execution should resume.
+	 */
 	public Pause(UnwindThrowable cause, UnwindState resumeAt) {
 		super(null, cause, true, false);
 		state = this.resumeAt = resumeAt;
@@ -40,6 +48,11 @@ public class Pause extends Throwable {
 		return this;
 	}
 
+	/**
+	 * Push a new state onto the unwinding chain.
+	 *
+	 * @param newState The state to push.
+	 */
 	public void pushState(UnwindState newState) {
 		newState.child = state;
 		state = newState;

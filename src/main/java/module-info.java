@@ -1,3 +1,6 @@
+/**
+ * The Cobalt Lua runtime module.
+ */
 module cc.tweaked.cobalt {
 	requires static transitive org.checkerframework.checker.qual;
 

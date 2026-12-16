@@ -73,6 +73,7 @@ public final class LuaInterpretedFunction extends LuaClosure implements Resumabl
 	private static final Upvalue[] NO_UPVALUES = new Upvalue[0];
 
 	final Prototype p;
+	/** The closure's upvalues. */
 	public final Upvalue[] upvalues;
 
 	/**
@@ -85,6 +86,9 @@ public final class LuaInterpretedFunction extends LuaClosure implements Resumabl
 		this.upvalues = p.upvalues() > 0 ? new Upvalue[p.upvalues()] : NO_UPVALUES;
 	}
 
+	/**
+	 * Initialize all upvalues of this closure to {@code nil}.
+	 */
 	public void nilUpvalues() {
 		int nups = p.upvalues();
 		if (nups > 0) {

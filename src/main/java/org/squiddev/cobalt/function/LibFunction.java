@@ -198,28 +198,66 @@ public sealed abstract class LibFunction extends LuaFunction
 	 */
 	protected abstract Varargs invoke(LuaState state, Varargs args) throws LuaError, UnwindThrowable;
 
+	/**
+	 * Expose a library table in both the globals and the registry's loaded table.
+	 *
+	 * @param state   The Lua state.
+	 * @param name    The library name.
+	 * @param library The library table.
+	 * @throws LuaError If setting the library fails.
+	 */
 	public static void setGlobalLibrary(LuaState state, String name, LuaValue library) throws LuaError {
 		state.globals().rawset(name, library);
 		state.registry().getSubTable(Constants.LOADED).rawset(name, library);
 	}
 
 	// region Factories
+		/**
+	 * Create a library function from a {@link ZeroArg} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction create(ZeroArg fn) {
 		return new ZeroArgFunction(fn);
 	}
 
+		/**
+	 * Create a library function from a {@link OneArg} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction create(OneArg fn) {
 		return new OneArgFunction(fn);
 	}
 
+		/**
+	 * Create a library function from a {@link TwoArg} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction create(TwoArg fn) {
 		return new TwoArgFunction(fn);
 	}
 
+		/**
+	 * Create a library function from a {@link ThreeArg} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction create(ThreeArg fn) {
 		return new ThreeArgFunction(fn);
 	}
 
+		/**
+	 * Create a library function from a {@link ManyArgs} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction createV(ManyArgs fn) {
 		return new VarArgFunction() {
 			@Override
@@ -229,6 +267,12 @@ public sealed abstract class LibFunction extends LuaFunction
 		};
 	}
 
+	/**
+	 * Create a resumable library function from a {@link Suspended} callback.
+	 *
+	 * @param fn The callback to wrap.
+	 * @return The library function.
+	 */
 	public static LibFunction createS(Suspended fn) {
 		return new ResumableVarArgFunction<SuspendedTask<Varargs>>() {
 			@Override
@@ -243,23 +287,70 @@ public sealed abstract class LibFunction extends LuaFunction
 		};
 	}
 
+	/** A callback taking no arguments. */
 	public interface ZeroArg {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @return The result.
+		 * @throws LuaError On a runtime error.
+		 */
 		LuaValue call(LuaState state) throws LuaError;
 	}
 
+	/** A callback taking one argument. */
 	public interface OneArg {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @param arg   The argument.
+		 * @return The result.
+		 * @throws LuaError On a runtime error.
+		 */
 		LuaValue call(LuaState state, LuaValue arg) throws LuaError;
 	}
 
+	/** A callback taking two arguments. */
 	public interface TwoArg {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @param arg1  The first argument.
+		 * @param arg2  The second argument.
+		 * @return The result.
+		 * @throws LuaError On a runtime error.
+		 */
 		LuaValue call(LuaState state, LuaValue arg1, LuaValue arg2) throws LuaError;
 	}
 
+	/** A callback taking three arguments. */
 	public interface ThreeArg {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @param arg1  The first argument.
+		 * @param arg2  The second argument.
+		 * @param arg3  The third argument.
+		 * @return The result.
+		 * @throws LuaError On a runtime error.
+		 */
 		LuaValue call(LuaState state, LuaValue arg1, LuaValue arg2, LuaValue arg3) throws LuaError;
 	}
 
+	/** A callback taking a varargs list. */
 	public interface ManyArgs {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @param args  The arguments.
+		 * @return The results.
+		 * @throws LuaError On a runtime error.
+		 */
 		Varargs invoke(LuaState state, Varargs args) throws LuaError;
 	}
 
@@ -267,6 +358,16 @@ public sealed abstract class LibFunction extends LuaFunction
 	 * A {@link ResumableVarArgFunction} implementation which works with {@link SuspendedTask}/{@link SuspendedFunction}.
 	 */
 	public interface Suspended {
+		/**
+		 * Invoke the callback.
+		 *
+		 * @param state The current Lua state.
+		 * @param di    The current debug frame.
+		 * @param args  The arguments.
+		 * @return The results.
+		 * @throws LuaError        On a runtime error.
+		 * @throws UnwindThrowable If the callback yields.
+		 */
 		Varargs invoke(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable;
 	}
 	// endregion

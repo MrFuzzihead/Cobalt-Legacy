@@ -24,16 +24,32 @@
  */
 package org.squiddev.cobalt;
 
+/**
+ * A Lua value which wraps an arbitrary Java object.
+ */
 public class LuaUserdata extends LuaValue {
 
+	/** The wrapped Java object. */
 	public final Object instance;
+	/** The userdata's metatable, if any. */
 	public LuaTable metatable;
 
+	/**
+	 * Create a userdata wrapping an object.
+	 *
+	 * @param obj The object to wrap.
+	 */
 	public LuaUserdata(Object obj) {
 		super(Constants.TUSERDATA);
 		instance = obj;
 	}
 
+	/**
+	 * Create a userdata wrapping an object with a metatable.
+	 *
+	 * @param obj       The object to wrap.
+	 * @param metatable The metatable to use.
+	 */
 	public LuaUserdata(Object obj, LuaTable metatable) {
 		super(Constants.TUSERDATA);
 		instance = obj;
@@ -45,10 +61,20 @@ public class LuaUserdata extends LuaValue {
 		return instance.hashCode();
 	}
 
+	/**
+	 * Get the wrapped Java object.
+	 *
+	 * @return The wrapped object.
+	 */
 	public Object userdata() {
 		return instance;
 	}
 
+	/**
+	 * Get the wrapped Java object when used as a Lua value.
+	 *
+	 * @return The wrapped object.
+	 */
 	public Object toUserdata() {
 		return instance;
 	}

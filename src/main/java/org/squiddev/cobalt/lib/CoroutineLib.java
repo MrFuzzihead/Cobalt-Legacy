@@ -55,6 +55,12 @@ public final class CoroutineLib {
 	private CoroutineLib() {
 	}
 
+	/**
+	 * Register the coroutine library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LibFunction.setGlobalLibrary(state, "coroutine", RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.of("create", CoroutineLib::create),

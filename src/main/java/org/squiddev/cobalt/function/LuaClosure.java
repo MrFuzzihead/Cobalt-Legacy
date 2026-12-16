@@ -32,14 +32,32 @@ import org.squiddev.cobalt.debug.Upvalue;
  */
 public abstract sealed class LuaClosure extends LuaFunction permits LuaInterpretedFunction {
 	/**
+	 * Create a new closure.
+	 */
+	public LuaClosure() {
+	}
+
+	/**
 	 * Get the prototype for this closure
 	 *
 	 * @return The prototype's closure
 	 */
 	public abstract Prototype getPrototype();
 
+	/**
+	 * Get an upvalue of this closure.
+	 *
+	 * @param i The upvalue index.
+	 * @return The upvalue.
+	 */
 	public abstract Upvalue getUpvalue(int i);
 
+	/**
+	 * Set an upvalue of this closure.
+	 *
+	 * @param i       The upvalue index.
+	 * @param upvalue The new upvalue.
+	 */
 	public abstract void setUpvalue(int i, Upvalue upvalue);
 
 	@Override

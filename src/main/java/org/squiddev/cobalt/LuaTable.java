@@ -196,7 +196,12 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
-	public int length() {
+	/**
+	 * Get the length of the sequence part of this table.
+	 *
+	 * @return The table length.
+	 */
+		public int length() {
 		int a = array.length;
 		/*
 		 * Array cannot contain nil value, except if that array is statically allocated
@@ -764,7 +769,13 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
-	public LuaValue rawget(int search) {
+	/**
+	 * Look up an integer key without invoking metamethods.
+	 *
+	 * @param search The key to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
+		public LuaValue rawget(int search) {
 		if (search > 0 && search <= array.length) {
 			return strengthen(array[search - 1]);
 		} else if (keys.length == 0) {
@@ -781,7 +792,13 @@ public final class LuaTable extends LuaValue {
 		return key;
 	}
 
-	public LuaValue rawget(LuaValue search) {
+	/**
+	 * Look up a key without invoking metamethods.
+	 *
+	 * @param search The key to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
+		public LuaValue rawget(LuaValue search) {
 		search = normalizeKey(search);
 		if (search instanceof LuaInteger i) return rawget(i.intValue());
 
@@ -789,7 +806,13 @@ public final class LuaTable extends LuaValue {
 		return node == -1 ? NIL : value(node);
 	}
 
-	public LuaValue rawget(CachedMetamethod search) {
+	/**
+	 * Look up a cached metamethod without invoking metamethods.
+	 *
+	 * @param search The metamethod to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
+		public LuaValue rawget(CachedMetamethod search) {
 		int flag = 1 << search.ordinal();
 		if ((metatableFlags & flag) != 0) return NIL;
 
@@ -890,7 +913,13 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
-	public void rawset(int key, LuaValue value) {
+	/**
+	 * Set an integer key without invoking metamethods.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 */
+		public void rawset(int key, LuaValue value) {
 		rawset(key, value, null);
 	}
 
@@ -915,13 +944,26 @@ public final class LuaTable extends LuaValue {
 		} while (true);
 	}
 
-	public void rawset(LuaValue key, LuaValue value) throws LuaError {
+	/**
+	 * Set a key without invoking metamethods.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 * @throws LuaError If the key is nil or NaN.
+	 */
+		public void rawset(LuaValue key, LuaValue value) throws LuaError {
 		if (key.isNil()) throw new LuaError("table index is nil");
 		if (key instanceof LuaDouble d && Double.isNaN(d.doubleValue())) throw new LuaError("table index is NaN");
 		rawsetImpl(key, value);
 	}
 
-	public void rawsetImpl(LuaValue key, LuaValue value) {
+	/**
+	 * Set a key without invoking metamethods or validating the key.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 */
+		public void rawsetImpl(LuaValue key, LuaValue value) {
 		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) {
 			rawset(keyI.intValue(), value, key);

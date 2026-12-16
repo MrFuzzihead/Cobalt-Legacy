@@ -45,6 +45,7 @@ public final class LuaError extends Exception {
 	@Serial
 	private static final long serialVersionUID = 3065540200206862088L;
 
+	/** The Lua value carried by this error. */
 	private LuaValue value;
 
 	/**
@@ -145,11 +146,18 @@ public final class LuaError extends Exception {
 
 	/**
 	 * The value for this error
+	 *
+	 * @return The Lua error value.
 	 */
 	public LuaValue getValue() {
 		return value;
 	}
 
+	/**
+	 * Populate the traceback and position information for this error.
+	 *
+	 * @param state The current Lua state.
+	 */
 	public void fillTraceback(LuaState state) {
 		// TODO: Split this into two methods: one which adds the context, and one which computes the traceback.
 

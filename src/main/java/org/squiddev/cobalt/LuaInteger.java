@@ -53,6 +53,12 @@ public final class LuaInteger extends LuaNumber {
 		}
 	}
 
+	/**
+	 * Get a {@link LuaInteger} for an int, using a cache for small values.
+	 *
+	 * @param i The value to convert.
+	 * @return The Lua integer.
+	 */
 	public static LuaInteger valueOf(int i) {
 		return i >= CACHE_MIN && i <= CACHE_MAX ? intValues[i - CACHE_MIN] : new LuaInteger(i);
 	}
@@ -86,6 +92,11 @@ public final class LuaInteger extends LuaNumber {
 		this.v = i;
 	}
 
+	/**
+	 * Get the value as an int.
+	 *
+	 * @return The integer value.
+	 */
 	public int intValue() {
 		return v;
 	}

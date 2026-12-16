@@ -80,6 +80,10 @@ public final class LoadState {
 
 	/**
 	 * A basic {@link FunctionFactory} which creates an interpreted closure with the given environment.
+	 *
+	 * @param prototype The function prototype.
+	 * @param env       The function's environment.
+	 * @return The loaded closure.
 	 */
 	public static LuaClosure interpretedFunction(Prototype prototype, LuaValue env) {
 		LuaInterpretedFunction closure = new LuaInterpretedFunction(prototype);
@@ -88,6 +92,17 @@ public final class LoadState {
 		return closure;
 	}
 
+	/**
+	 * Load Lua in either binary or text form from an input stream.
+	 *
+	 * @param state  The current Lua state.
+	 * @param stream The stream to read.
+	 * @param name   The chunk name.
+	 * @param env    The environment table.
+	 * @return The loaded closure.
+	 * @throws CompileException If the chunk cannot be parsed.
+	 * @throws LuaError        If reading the chunk fails.
+	 */
 	public static LuaClosure load(LuaState state, InputStream stream, String name, LuaValue env) throws CompileException, LuaError {
 		return load(state, stream, valueOf(name), env);
 	}

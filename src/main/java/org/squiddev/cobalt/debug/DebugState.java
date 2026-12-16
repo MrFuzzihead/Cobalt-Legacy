@@ -99,6 +99,9 @@ public final class DebugState {
 	 */
 	private int hookMask;
 
+	/**
+	 * Whether a debug hook is currently executing.
+	 */
 	public boolean inhook;
 
 	/**
@@ -111,10 +114,21 @@ public final class DebugState {
 	 */
 	public int hookPendingCount;
 
+	/**
+	 * Create a debug state associated with a Lua state.
+	 *
+	 * @param state The owning Lua state.
+	 */
 	public DebugState(LuaState state) {
 		this.state = state;
 	}
 
+	/**
+	 * Get the debug state for a Lua state's current thread.
+	 *
+	 * @param state The Lua state.
+	 * @return The current thread's debug state.
+	 */
 	public static DebugState get(LuaState state) {
 		return state.getCurrentThread().getDebugState();
 	}
@@ -258,6 +272,13 @@ public final class DebugState {
 		return level >= 0 && level <= top ? stack[top - level] : null;
 	}
 
+	/**
+	 * Called after entering a function.
+	 *
+	 * @param frame The current call stack frame.
+	 * @throws LuaError        On a runtime error within the hook.
+	 * @throws UnwindThrowable If the hook transfers control to another coroutine.
+	 */
 	public void onCall(DebugFrame frame) throws UnwindThrowable, LuaError {
 		if ((hookMask & HOOK_CALL) == 0 || inhook) return;
 
@@ -297,7 +318,8 @@ public final class DebugState {
 	/**
 	 * Called by Closures and recurring Java functions on return
 	 *
-	 * @param frame The current callstack frame.
+	 * @param frame  The current call stack frame.
+	 * @param result The values being returned from the function.
 	 * @throws LuaError        On a runtime error within the hook.
 	 * @throws UnwindThrowable If the hook transfers control to another coroutine.
 	 */
@@ -404,27 +426,50 @@ public final class DebugState {
 	}
 
 	/**
-	 * The hook function to call
+	 * Get the hook function to call.
+	 *
+	 * @return The current debug hook, or {@code null} if none is set.
 	 */
 	public DebugHook getHook() {
 		return hook;
 	}
 
 	/**
-	 * Which item hooks should be called on
+	 * Check whether call hooks are enabled.
+	 *
+	 * @return Whether call hooks should be called.
 	 */
 	public boolean hasCallHook() {
 		return (hookMask & HOOK_CALL) != 0;
 	}
 
+	/**
+	 * Check whether line hooks are enabled.
+	 *
+	 * @return Whether line hooks should be called.
+	 */
 	public boolean hasLineHook() {
 		return (hookMask & HOOK_LINE) != 0;
 	}
 
+	/**
+	 * Check whether return hooks are enabled.
+	 *
+	 * @return Whether return hooks should be called.
+	 */
 	public boolean hasReturnHook() {
 		return (hookMask & HOOK_RETURN) != 0;
 	}
 
+	/**
+	 * Resume a suspended frame.
+	 *
+	 * @param frame The frame to resume.
+	 * @param args  The arguments supplied when resuming.
+	 * @return The result of the resumed function.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields again.
+	 */
 	@SuppressWarnings("unchecked")
 	public Varargs resume(DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
 		int flags = frame.flags;
@@ -461,6 +506,15 @@ public final class DebugState {
 		}
 	}
 
+	/**
+	 * Resume a suspended frame with an error.
+	 *
+	 * @param frame The frame to resume.
+	 * @param error The error to propagate into the frame.
+	 * @return The result of the resumed function.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields again.
+	 */
 	@SuppressWarnings("unchecked")
 	public Varargs resumeError(DebugFrame frame, LuaError error) throws LuaError, UnwindThrowable {
 		if ((frame.flags & FLAG_ANY_HOOK) != 0) throw error;

@@ -30,6 +30,9 @@ import org.squiddev.cobalt.Buffer;
 import org.squiddev.cobalt.LuaError;
 import org.squiddev.cobalt.LuaString;
 
+/**
+ * A parsed {@code string.format} conversion specification.
+ */
 public class FormatDesc {
 	private static final int MAX_FLAGS = 5;
 	static final int LEFT_ADJUST = 1 << 0;
@@ -138,6 +141,13 @@ public class FormatDesc {
 		return (flags & (SPACE | EXPLICIT_PLUS)) == SPACE;
 	}
 
+	/**
+	 * Parse a format specification, assuming it is valid.
+	 *
+	 * @param format The format specification to parse.
+	 * @return The parsed format description.
+	 * @throws IllegalStateException If the format specification is invalid.
+	 */
 	public static FormatDesc ofUnsafe(String format) {
 		try {
 			return new FormatDesc(LuaString.valueOf(format), 0);
@@ -163,6 +173,12 @@ public class FormatDesc {
 		if (leftAdjust()) pad(buf, ' ', nSpaces);
 	}
 
+	/**
+	 * Format an integer according to this specification.
+	 *
+	 * @param buf    The buffer to append to.
+	 * @param number The number to format.
+	 */
 	public void format(Buffer buf, long number) {
 		String digits;
 		boolean hasSign = false;
@@ -243,6 +259,12 @@ public class FormatDesc {
 		if (leftAdjust()) pad(buf, ' ', nSpaces);
 	}
 
+	/**
+	 * Format a floating-point number according to this specification.
+	 *
+	 * @param buf    The buffer to append to.
+	 * @param number The number to format.
+	 */
 	public void format(Buffer buf, double number) {
 		int prec = precision;
 		switch (conversion) {

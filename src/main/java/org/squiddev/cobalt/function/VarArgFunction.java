@@ -49,6 +49,12 @@ import org.squiddev.cobalt.*;
  * @see ThreeArgFunction
  */
 public non-sealed abstract class VarArgFunction extends LibFunction {
+	/**
+	 * Create a new vararg function.
+	 */
+	public VarArgFunction() {
+	}
+
 	@Override
 	protected final LuaValue call(LuaState state) throws LuaError, UnwindThrowable {
 		return invoke(state, Constants.NONE).first();

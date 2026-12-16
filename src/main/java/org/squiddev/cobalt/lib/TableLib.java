@@ -62,6 +62,12 @@ public final class TableLib {
 	private TableLib() {
 	}
 
+	/**
+	 * Register the table library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LuaTable t = RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.of("getn", TableLib::getn),
@@ -295,6 +301,14 @@ public final class TableLib {
 		});
 	}
 
+	/**
+	 * Implement {@code table.pack}.
+	 *
+	 * @param state The current Lua state.
+	 * @param args  The values to pack.
+	 * @return A table containing the values and an {@code n} field.
+	 * @throws LuaError If packing fails.
+	 */
 	public static LuaValue pack(LuaState state, Varargs args) throws LuaError {
 		int count = args.count();
 		LuaTable table = new LuaTable(count, 1);

@@ -50,6 +50,12 @@ public final class MathLib {
 	private MathLib() {
 	}
 
+	/**
+	 * Register the math library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		var self = new MathLib();
 		final RegisteredFunction[] functions = new RegisteredFunction[]{

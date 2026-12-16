@@ -55,6 +55,12 @@ public final class StringLib {
 	private StringLib() {
 	}
 
+	/**
+	 * Register the string library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LuaTable t = RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.of("len", StringLib::len),
@@ -327,6 +333,12 @@ public final class StringLib {
 		return len + pos + 1;
 	}
 
+	/**
+	 * Check whether a byte is whitespace.
+	 *
+	 * @param b The byte to check.
+	 * @return Whether the byte is whitespace.
+	 */
 	public static boolean isWhitespace(byte b) {
 		return StringMatch.isWhitespace(b);
 	}

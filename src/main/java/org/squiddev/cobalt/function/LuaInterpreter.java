@@ -153,6 +153,7 @@ final class LuaInterpreter {
 		else return ((x & 7) + 8) << (e - 1);
 	}
 
+	@SuppressWarnings("fallthrough")
 	static Varargs execute(final LuaState state, DebugFrame di, LuaInterpretedFunction function) throws LuaError, UnwindThrowable {
 		final DebugState ds = DebugState.get(state);
 
@@ -501,7 +502,7 @@ final class LuaInterpreter {
 						a = GETARG_A(i);
 						assert GET_OPCODE(i) == OP_TFORLOOP;
 					}
-					// fallthrough to OP_TFORLOOP, avoiding an extra interpreter loop.
+					// fall through to OP_TFORLOOP, avoiding an extra interpreter loop.
 
 					case OP_TFORLOOP: {
 						var value = stack[a + 1];

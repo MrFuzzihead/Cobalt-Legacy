@@ -1,3 +1,6 @@
+/**
+ * Lua function types and dispatch support.
+ */
 @DefaultQualifier(value = NonNull.class, locations = {
 	TypeUseLocation.RETURN,
 	TypeUseLocation.PARAMETER,

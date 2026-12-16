@@ -34,6 +34,7 @@ public interface InterruptHandler {
 	 * Called within long-running processes (such as pattern matching)
 	 * to allow terminating the process.
 	 *
+	 * @return The action to take.
 	 * @throws LuaError On a runtime error.
 	 */
 	InterruptAction interrupted() throws LuaError;

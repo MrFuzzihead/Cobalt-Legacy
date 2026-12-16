@@ -103,6 +103,9 @@ public final class LuaState {
 
 	private final GlobalRegistry registry = new GlobalRegistry();
 
+	/**
+	 * Create a Lua state with default settings.
+	 */
 	public LuaState() {
 		this(new LuaState.Builder());
 	}
@@ -234,15 +237,32 @@ public final class LuaState {
 		}
 	}
 
+	/**
+	 * Report an internal VM error.
+	 *
+	 * @param error The error to report.
+	 * @deprecated Use {@link #reportInternalError(Throwable, Supplier)} to provide a message.
+	 */
 	@Deprecated
 	public void reportInternalError(Throwable error) {
 		if (reportError != null) reportError.report(error, () -> "Uncaught Java exception");
 	}
 
+	/**
+	 * Report an internal VM error.
+	 *
+	 * @param error   The error to report.
+	 * @param message A supplier of the error message.
+	 */
 	public void reportInternalError(Throwable error, Supplier<String> message) {
 		if (reportError != null) reportError.report(error, message);
 	}
 
+	/**
+	 * Create a new builder for a Lua state.
+	 *
+	 * @return A new builder.
+	 */
 	public static LuaState.Builder builder() {
 		return new LuaState.Builder();
 	}
@@ -251,6 +271,12 @@ public final class LuaState {
 	 * A mutable builder for {@link LuaState}s.
 	 */
 	public static class Builder {
+		/**
+		 * Create a new builder with default settings.
+		 */
+		public Builder() {
+		}
+
 		private LoadState.FunctionFactory compiler = LoadState::interpretedFunction;
 		private @Nullable InterruptHandler interruptHandler;
 		private @Nullable ErrorReporter reportError;

@@ -75,6 +75,12 @@ public abstract class Varargs {
 	 */
 	public abstract LuaValue first();
 
+	/**
+	 * Copy the arguments into an array.
+	 *
+	 * @param array  The destination array.
+	 * @param offset The start index in the destination array.
+	 */
 	public abstract void fill(LuaValue[] array, int offset);
 
 	/**
@@ -123,13 +129,28 @@ public abstract class Varargs {
 		};
 	}
 
+	/**
+	 * Varargs with a known nesting depth, used to avoid deep recursion.
+	 */
 	protected abstract static class DepthVarargs extends Varargs {
+		/** The nesting depth. */
 		protected final int depth;
 
+		/**
+		 * Create a new depth-aware varargs.
+		 *
+		 * @param depth The nesting depth.
+		 */
 		protected DepthVarargs(int depth) {
 			this.depth = depth;
 		}
 
+		/**
+		 * Get the nesting depth of a varargs value.
+		 *
+		 * @param varargs The value to inspect.
+		 * @return The nesting depth, or {@code 1} if unknown.
+		 */
 		public static int depth(Varargs varargs) {
 			return varargs instanceof DepthVarargs ? ((DepthVarargs) varargs).depth : 1;
 		}

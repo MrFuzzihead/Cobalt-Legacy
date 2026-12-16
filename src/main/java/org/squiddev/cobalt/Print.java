@@ -283,6 +283,14 @@ public final class Print {
 		}
 	}
 
+	/**
+	 * Print a human-readable listing of a function prototype.
+	 *
+	 * @param out      The builder to append to.
+	 * @param f        The prototype to print.
+	 * @param full     Whether to include constants, locals, and upvalues.
+	 * @param extended Whether to include extended instruction details.
+	 */
 	public static void printFunction(StringBuilder out, Prototype f, boolean full, boolean extended) {
 		int i, n = f.children.length;
 		printHeader(out, f);

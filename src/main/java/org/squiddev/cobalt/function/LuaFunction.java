@@ -56,5 +56,10 @@ public abstract sealed class LuaFunction extends LuaValue permits LibFunction, L
 		return state.functionMetatable;
 	}
 
+	/**
+	 * Get a name identifying this function for debugging.
+	 *
+	 * @return The function's debug name.
+	 */
 	public abstract String debugName();
 }

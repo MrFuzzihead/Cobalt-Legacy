@@ -64,5 +64,12 @@ public interface SuspendedAction<T> {
 		throw new AssertionError("Calls to this method should not appear in transformed code.");
 	}
 
+	/**
+	 * Run this action.
+	 *
+	 * @return The result of the action.
+	 * @throws LuaError        If the action threw a runtime error.
+	 * @throws UnwindThrowable If the action yielded.
+	 */
 	T run() throws LuaError, UnwindThrowable;
 }

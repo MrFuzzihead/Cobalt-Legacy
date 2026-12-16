@@ -36,6 +36,9 @@ package org.squiddev.cobalt;
  */
 public abstract sealed class LuaNumber extends LuaValue permits LuaInteger, LuaDouble {
 
+	/**
+	 * Create a new Lua number.
+	 */
 	public LuaNumber() {
 		super(Constants.TNUMBER);
 	}

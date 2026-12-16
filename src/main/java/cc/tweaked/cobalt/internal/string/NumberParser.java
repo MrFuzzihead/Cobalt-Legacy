@@ -11,6 +11,15 @@ public final class NumberParser {
 	private NumberParser() {
 	}
 
+	/**
+	 * Parse a number from a byte array.
+	 *
+	 * @param bytes  The byte array to read from.
+	 * @param start  The start index of the number.
+	 * @param length The number of bytes to read.
+	 * @param base   The numeric base, such as 10 or 16.
+	 * @return The parsed value, or {@link Double#NaN} if the input is not a valid number.
+	 */
 	public static double parse(byte[] bytes, int start, int length, int base) {
 		int end = start + length;
 		while (start < end && StringLib.isWhitespace(bytes[start])) start++;

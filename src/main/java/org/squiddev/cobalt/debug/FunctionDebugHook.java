@@ -6,7 +6,17 @@ import org.squiddev.cobalt.function.LuaFunction;
 
 import java.util.Objects;
 
+/**
+ * A debug hook which calls a Lua function with the hook name.
+ *
+ * @param function The function to call.
+ */
 public record FunctionDebugHook(LuaFunction function) implements DebugHook {
+	/**
+	 * Create a new function debug hook.
+	 *
+	 * @param function The function to call, which must not be null.
+	 */
 	public FunctionDebugHook {
 		Objects.requireNonNull(function, "function cannot be null");
 	}

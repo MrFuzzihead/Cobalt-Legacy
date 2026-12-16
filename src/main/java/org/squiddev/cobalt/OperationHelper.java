@@ -44,6 +44,16 @@ public final class OperationHelper {
 	}
 
 	//region Binary
+	/**
+	 * Perform Lua addition on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue add(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		if (left instanceof LuaInteger l && right instanceof LuaInteger r) {
 			return valueOf((long) l.intValue() + r.intValue());
@@ -57,6 +67,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Perform Lua subtraction on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue sub(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		if (left instanceof LuaInteger l && right instanceof LuaInteger r) {
 			return valueOf((long) l.intValue() - r.intValue());
@@ -70,6 +90,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Perform Lua multiplication on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue mul(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		if (left instanceof LuaInteger l && right instanceof LuaInteger r) {
 			return valueOf((long) l.intValue() * (long) r.intValue());
@@ -83,6 +113,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Perform Lua division on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue div(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		double dLeft, dRight;
 		if (checkNumber(left, dLeft = left.toDouble()) && checkNumber(right, dRight = right.toDouble())) {
@@ -92,6 +132,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Perform Lua modulo on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue mod(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		double dLeft, dRight;
 		if (checkNumber(left, dLeft = left.toDouble()) && checkNumber(right, dRight = right.toDouble())) {
@@ -101,6 +151,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Perform Lua exponentiation on two values, using metamethods if needed.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand operand.
+	 * @param right The right-hand operand.
+	 * @return The result of the operation.
+	 * @throws LuaError        If the operation is invalid.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue pow(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		double dLeft, dRight;
 		if (checkNumber(left, dLeft = left.toDouble()) && checkNumber(right, dRight = right.toDouble())) {
@@ -226,6 +286,18 @@ public final class OperationHelper {
 		return ErrorFactory.operandError(state, value, "perform arithmetic on", stack);
 	}
 
+	/**
+	 * Concatenate two non-string values, using the {@code __concat} metamethod.
+	 *
+	 * @param state      The current Lua state.
+	 * @param left       The left-hand value.
+	 * @param right      The right-hand value.
+	 * @param leftStack  The stack slot of the left value, or a negative value if unknown.
+	 * @param rightStack The stack slot of the right value, or a negative value if unknown.
+	 * @return The concatenated result.
+	 * @throws LuaError        If neither value is concatenable.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue concatNonStrings(LuaState state, LuaValue left, LuaValue right, int leftStack, int rightStack) throws LuaError, UnwindThrowable {
 		LuaValue h = left.metatag(state, Constants.CONCAT);
 		if (h.isNil() && (h = right.metatag(state, Constants.CONCAT)).isNil()) {
@@ -248,6 +320,16 @@ public final class OperationHelper {
 		return right.metatag(state, tag);
 	}
 
+	/**
+	 * Test whether one value is less than another.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand value.
+	 * @param right The right-hand value.
+	 * @return Whether {@code left} is less than {@code right}.
+	 * @throws LuaError        If the values cannot be compared.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static boolean lt(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		int tLeft = left.type(), tRight = right.type();
 
@@ -260,6 +342,16 @@ public final class OperationHelper {
 		return Dispatch.call(state, mt, left, right).toBoolean();
 	}
 
+	/**
+	 * Test whether one value is less than or equal to another.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand value.
+	 * @param right The right-hand value.
+	 * @return Whether {@code left} is less than or equal to {@code right}.
+	 * @throws LuaError        If the values cannot be compared.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static boolean le(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		int tLeft = left.type(), tRight = right.type();
 
@@ -284,6 +376,16 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Test whether two values are equal.
+	 *
+	 * @param state The current Lua state.
+	 * @param left  The left-hand value.
+	 * @param right The right-hand value.
+	 * @return Whether the values are equal.
+	 * @throws LuaError        If the comparison fails.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static boolean eq(LuaState state, LuaValue left, LuaValue right) throws LuaError, UnwindThrowable {
 		int tLeft = left.type();
 		if (tLeft != right.type()) return false;
@@ -341,6 +443,15 @@ public final class OperationHelper {
 		}
 	}
 
+	/**
+	 * Get the length of a value as an integer.
+	 *
+	 * @param state The current Lua state.
+	 * @param table The value to measure.
+	 * @return The length as an integer.
+	 * @throws LuaError        If the length is not an integer or cannot be computed.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	@AutoUnwind
 	public static int intLength(LuaState state, LuaValue table) throws LuaError, UnwindThrowable {
 		LuaValue length = length(state, table);
@@ -409,6 +520,16 @@ public final class OperationHelper {
 		return getTable(state, t, key, -1);
 	}
 
+	/**
+	 * Get a field from a value using an integer key, including metamethod processing.
+	 *
+	 * @param state The current Lua state.
+	 * @param t     The value to index.
+	 * @param key   The integer key.
+	 * @return The field value, or {@link Constants#NIL} if absent.
+	 * @throws LuaError        If indexing fails or a metamethod loops.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue getTable(LuaState state, LuaValue t, int key) throws LuaError, UnwindThrowable {
 		// Optimized case for an integer key.
 		if (t instanceof LuaTable table) {
@@ -420,6 +541,17 @@ public final class OperationHelper {
 		return getTable(state, t, valueOf(key));
 	}
 
+	/**
+	 * Get a field from a value, including metamethod processing.
+	 *
+	 * @param state The current Lua state.
+	 * @param t     The value to index.
+	 * @param key   The key to look up.
+	 * @param stack The stack slot of the indexed value, or a negative value if unknown.
+	 * @return The field value, or {@link Constants#NIL} if absent.
+	 * @throws LuaError        If indexing fails or a metamethod loops.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue getTable(LuaState state, LuaValue t, LuaValue key, int stack) throws LuaError, UnwindThrowable {
 		LuaValue tm;
 		int loop = 0;
@@ -456,6 +588,16 @@ public final class OperationHelper {
 		setTable(state, t, key, value, -1);
 	}
 
+	/**
+	 * Set a field on a value using an integer key, including metamethod processing.
+	 *
+	 * @param state The current Lua state.
+	 * @param t     The value to index.
+	 * @param key   The integer key.
+	 * @param value The new field value.
+	 * @throws LuaError        If indexing fails or a metamethod loops.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static void setTable(LuaState state, LuaValue t, int key, LuaValue value) throws LuaError, UnwindThrowable {
 		// Optimized case for an integer key.
 		if (t instanceof LuaTable table && table.trySet(key, value)) return;
@@ -464,6 +606,17 @@ public final class OperationHelper {
 		setTable(state, t, valueOf(key), value);
 	}
 
+	/**
+	 * Set a field on a value, including metamethod processing.
+	 *
+	 * @param state The current Lua state.
+	 * @param t     The value to index.
+	 * @param key   The key to set.
+	 * @param value The new field value.
+	 * @param stack The stack slot of the indexed value, or a negative value if unknown.
+	 * @throws LuaError        If indexing fails or a metamethod loops.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static void setTable(LuaState state, LuaValue t, LuaValue key, LuaValue value, int stack) throws LuaError, UnwindThrowable {
 		int loop = 0;
 		do {
@@ -484,11 +637,27 @@ public final class OperationHelper {
 	}
 	//endregion
 
+	/**
+	 * Convert a value to a string, respecting the {@code __tostring} metamethod.
+	 *
+	 * @param state The current Lua state.
+	 * @param value The value to convert.
+	 * @return The string representation.
+	 * @throws LuaError        If conversion fails.
+	 * @throws UnwindThrowable If a metamethod yields.
+	 */
 	public static LuaValue toString(LuaState state, LuaValue value) throws LuaError, UnwindThrowable {
 		LuaValue h = value.metatag(state, Constants.TOSTRING);
 		return h.isNil() ? toStringDirect(value) : Dispatch.call(state, h, value);
 	}
 
+	/**
+	 * Convert a value to a string, checking that a string was produced.
+	 *
+	 * @param value The value to convert.
+	 * @return The resulting string.
+	 * @throws LuaError If the value cannot be represented as a string.
+	 */
 	public static LuaString checkToString(LuaValue value) throws LuaError {
 		LuaValue asStr = value.toLuaString();
 		if (asStr.isNil()) throw new LuaError("'__tostring' must return a string");

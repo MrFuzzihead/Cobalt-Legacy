@@ -40,7 +40,9 @@ import org.squiddev.cobalt.function.LuaInterpretedFunction;
  * @see LuaInterpretedFunction
  */
 public final class Prototype {
+	/** The source name of this prototype. */
 	public final LuaString source;
+	/** The shortened source name used in messages and tracebacks. */
 	public final LuaString shortSource;
 
 	/**
@@ -48,6 +50,7 @@ public final class Prototype {
 	 */
 	public final LuaValue[] constants;
 
+	/** The prototype's bytecode instructions. */
 	public final int[] code;
 
 	/**
@@ -57,10 +60,15 @@ public final class Prototype {
 
 	private final UpvalueInfo[] upvalues;
 
+	/** The first line defined by this function. */
 	public final int lineDefined;
+	/** The last line defined by this function. */
 	public final int lastLineDefined;
+	/** The number of fixed parameters. */
 	public final int parameters;
+	/** Whether this function accepts varargs. */
 	public final boolean isVarArg;
+	/** The maximum stack size required by this function. */
 	public final int maxStackSize;
 
 	/**
@@ -68,6 +76,7 @@ public final class Prototype {
 	 */
 	public final int[] lineInfo;
 
+	/** Map from opcodes to source columns. */
 	public final int[] columnInfo;
 
 	/**
@@ -75,6 +84,24 @@ public final class Prototype {
 	 */
 	public final LocalVariable[] locals;
 
+	/**
+	 * Create a new function prototype.
+	 *
+	 * @param source          The source name.
+	 * @param shortSource     The shortened source name.
+	 * @param constants       The constant pool.
+	 * @param code            The bytecode instructions.
+	 * @param children        Nested function prototypes.
+	 * @param parameters      The number of fixed parameters.
+	 * @param isVarArg        Whether the function accepts varargs.
+	 * @param maxStackSize    The maximum stack size.
+	 * @param upvalues        Upvalue descriptions.
+	 * @param lineDefined     The first line defined.
+	 * @param lastLineDefined The last line defined.
+	 * @param lineInfo        Source line for each instruction.
+	 * @param columnInfo      Source column for each instruction.
+	 * @param locals          Local variable information.
+	 */
 	public Prototype(
 		LuaString source, LuaString shortSource,
 		LuaValue[] constants, int[] code, Prototype[] children, int parameters, boolean isVarArg, int maxStackSize, UpvalueInfo[] upvalues,
@@ -98,6 +125,11 @@ public final class Prototype {
 		this.locals = locals;
 	}
 
+	/**
+	 * Get the shortened source name.
+	 *
+	 * @return The short source name.
+	 */
 	public LuaString shortSource() {
 		return shortSource;
 	}
@@ -124,14 +156,31 @@ public final class Prototype {
 		return null;  // not found
 	}
 
+	/**
+	 * Get the number of upvalues.
+	 *
+	 * @return The upvalue count.
+	 */
 	public int upvalues() {
 		return upvalues.length;
 	}
 
+	/**
+	 * Get information about an upvalue.
+	 *
+	 * @param upvalue The upvalue index.
+	 * @return The upvalue information.
+	 */
 	public UpvalueInfo getUpvalue(int upvalue) {
 		return upvalues[upvalue];
 	}
 
+	/**
+	 * Get the name of an upvalue.
+	 *
+	 * @param index The upvalue index.
+	 * @return The upvalue name, or {@code null} if unavailable.
+	 */
 	public @Nullable LuaString getUpvalueName(int index) {
 		return index >= 0 && index < upvalues.length ? upvalues[index].name() : null;
 	}
@@ -164,6 +213,11 @@ public final class Prototype {
 	 * @param byteIndex The short index of this upvalue. Use {@link #index()} when an int index is needed.
 	 */
 	public record UpvalueInfo(@Nullable LuaString name, boolean fromLocal, byte byteIndex) {
+			/**
+		 * Get the unsigned index of this upvalue.
+		 *
+		 * @return The upvalue index.
+		 */
 		public int index() {
 			return byteIndex & 0xFF;
 		}

@@ -24,6 +24,12 @@ public class ProtectedCall {
 	private LuaValue previousErrorFunction;
 	private boolean isError;
 
+	/**
+	 * Create a new protected call.
+	 *
+	 * @param currentFrame  The frame owning this protected call.
+	 * @param errorFunction The error handler, or {@code null} for none.
+	 */
 	public ProtectedCall(DebugFrame currentFrame, @Nullable LuaValue errorFunction) {
 		this.errorFunction = errorFunction;
 		this.currentFrame = currentFrame;
@@ -78,6 +84,7 @@ public class ProtectedCall {
 	 * @param state The current Lua VM.
 	 * @param args  The arguments returned from the yielding function or error handler.
 	 * @return The success/failure of calling this function.
+	 * @throws UnwindThrowable If the resumed task or error handler yields.
 	 * @see Resumable#resume(LuaState, Object, Varargs)
 	 */
 	public Result resume(LuaState state, Varargs args) throws UnwindThrowable {
@@ -169,6 +176,9 @@ public class ProtectedCall {
 		}
 	}
 
+	/**
+	 * The result of a protected call.
+	 */
 	public static final class Result {
 		private final boolean isSuccess;
 		private final Varargs result;
@@ -178,10 +188,20 @@ public class ProtectedCall {
 			this.result = result;
 		}
 
+		/**
+		 * Check whether the protected call succeeded.
+		 *
+		 * @return Whether the call succeeded.
+		 */
 		public boolean isSuccess() {
 			return isSuccess;
 		}
 
+		/**
+		 * Get the result or error value.
+		 *
+		 * @return The result varargs.
+		 */
 		public Varargs result() {
 			return result;
 		}

@@ -231,7 +231,12 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		return state.stringMetatable;
 	}
 
-	public int length() {
+	/**
+	 * Get the length of this string in bytes.
+	 *
+	 * @return The length in bytes.
+	 */
+		public int length() {
 		return length;
 	}
 
@@ -331,7 +336,17 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		return equals(bytes(), offset, s.bytes(), s.offset, length);
 	}
 
-	public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
+	/**
+	 * Compare two byte ranges of Lua strings.
+	 *
+	 * @param a       The first string.
+	 * @param aOffset The offset within the first string.
+	 * @param b       The second string.
+	 * @param bOffset The offset within the second string.
+	 * @param length  The number of bytes to compare.
+	 * @return Whether the ranges are equal.
+	 */
+		public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
 		return equals(a.bytes(), a.offset + aOffset, b.bytes(), b.offset + bOffset, length);
 	}
 
@@ -356,30 +371,68 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	// endregion
 
 	// region String operations
-	public LuaString substringOfLen(int beginIndex, int length) {
+	/**
+	 * Get a substring starting at an index and of a given length.
+	 *
+	 * @param beginIndex The start index.
+	 * @param length     The substring length.
+	 * @return The substring.
+	 */
+		public LuaString substringOfLen(int beginIndex, int length) {
 		return valueOf(bytes(), offset + beginIndex, length);
 	}
 
-	public LuaString substringOfEnd(int beginIndex, int endIndex) {
+	/**
+	 * Get a substring between two indexes.
+	 *
+	 * @param beginIndex The inclusive start index.
+	 * @param endIndex   The exclusive end index.
+	 * @return The substring.
+	 */
+		public LuaString substringOfEnd(int beginIndex, int endIndex) {
 		return valueOf(bytes(), offset + beginIndex, endIndex - beginIndex);
 	}
 
-	public LuaString substring(int beginIndex) {
+	/**
+	 * Get a substring from an index to the end of this string.
+	 *
+	 * @param beginIndex The start index.
+	 * @return The substring.
+	 */
+		public LuaString substring(int beginIndex) {
 		if (beginIndex < 0 || beginIndex > length) throw new IndexOutOfBoundsException();
 		return valueOf(bytes(), offset + beginIndex, length - beginIndex);
 	}
 
-	public byte byteAt(int index) {
+	/**
+	 * Get the byte at an index.
+	 *
+	 * @param index The byte index.
+	 * @return The byte at that index.
+	 */
+		public byte byteAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return bytes()[offset + index];
 	}
 
-	public int charAt(int index) {
+	/**
+	 * Get the unsigned value of the byte at an index.
+	 *
+	 * @param index The byte index.
+	 * @return The unsigned byte value.
+	 */
+		public int charAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return Byte.toUnsignedInt(bytes()[offset + index]);
 	}
 
-	public boolean startsWith(byte character) {
+	/**
+	 * Check whether this string starts with a byte.
+	 *
+	 * @param character The byte to check.
+	 * @return Whether the first byte matches.
+	 */
+		public boolean startsWith(byte character) {
 		return length != 0 && byteAt(0) == character;
 	}
 

@@ -37,6 +37,11 @@ import org.squiddev.cobalt.Buffer;
 
 import static cc.tweaked.cobalt.internal.doubles.Assert.requireArg;
 
+/**
+ * Utilities for formatting doubles as decimal or hexadecimal strings.
+ * <p>
+ * This is a port of the V8 double-to-string conversion code.
+ */
 public final class DoubleToStringConverter {
 	/**
 	 * When calling toFixed with a double > 10^MAX_FIXED_DIGITS_BEFORE_POINT
@@ -502,10 +507,11 @@ public final class DoubleToStringConverter {
 	 *   <tr><td>true and true: then</td>   <td> 123.45 -> 123.0 </td></tr>
 	 *   <tr><td></td>                          <td> 0.678 -> 1.0    </td></tr>
 	 * </table>
-	 * <p>
 	 *
+	 * @param value           the value to format
 	 * @param requestedDigits the number of digits to the right of the decimal point, the last emitted digit is rounded
-	 * @param formatOptions
+	 * @param formatOptions   additional options for this number's formatting
+	 * @param resultBuilder   the buffer to append the formatted value to
 	 * @throws IllegalArgumentException if <code>requestedDigits > MAX_FIXED_DIGITS_BEFORE_POINT</code> or
 	 *                                  if <code>value > 10^MAX_FIXED_DIGITS_BEFORE_POINT</code>
 	 *                                  <p>
@@ -526,6 +532,21 @@ public final class DoubleToStringConverter {
 		}
 	}
 
+	/**
+	 * Computes a representation in fixed format with {@code requestedDigits} after the decimal point, using the given
+	 * formatting options.
+	 *
+	 * @param value             the value to format
+	 * @param requestedDigits   the number of digits to the right of the decimal point, the last emitted digit is rounded
+	 * @param symbols           the symbols to use for special values and exponents
+	 * @param explicitPlus      whether to emit a {@code '+'} before positive values
+	 * @param spaceWhenPositive whether to emit a space before positive values
+	 * @param alternateForm     whether to always emit a decimal point
+	 * @param width             the minimum output width
+	 * @param zeroPad           whether to pad with zeros instead of spaces
+	 * @param leftAdjust        whether to left-adjust the output
+	 * @param resultBuilder     the buffer to append the formatted value to
+	 */
 	public static void toFixed(
 		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
 		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
@@ -583,8 +604,10 @@ public final class DoubleToStringConverter {
 	 * toExponential(1234, 0) -> "1e3"<br>
 	 * </code>
 	 *
+	 * @param value           the value to format
 	 * @param requestedDigits number of digits after the decimal point(last digit rounded)
-	 * @param formatOptions
+	 * @param formatOptions   additional options for this number's formatting
+	 * @param resultBuilder   the buffer to append the formatted value to
 	 * @throws IllegalArgumentException if <code>requestedDigits > MAX_EXPONENTIAL_DIGITS</code>
 	 */
 	public static void toExponential(double value, int requestedDigits, FormatOptions formatOptions, Buffer resultBuilder) {
@@ -598,6 +621,21 @@ public final class DoubleToStringConverter {
 		}
 	}
 
+	/**
+	 * Computes an exponential representation with {@code requestedDigits} after the decimal point, using the given
+	 * formatting options.
+	 *
+	 * @param value             the value to format
+	 * @param requestedDigits   number of digits after the decimal point (last digit rounded)
+	 * @param symbols           the symbols to use for special values and exponents
+	 * @param explicitPlus      whether to emit a {@code '+'} before positive values
+	 * @param spaceWhenPositive whether to emit a space before positive values
+	 * @param alternateForm     whether to always emit a decimal point
+	 * @param width             the minimum output width
+	 * @param zeroPad           whether to pad with zeros instead of spaces
+	 * @param leftAdjust        whether to left-adjust the output
+	 * @param resultBuilder     the buffer to append the formatted value to
+	 */
 	public static void toExponential(
 		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
 		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
@@ -677,8 +715,11 @@ public final class DoubleToStringConverter {
 	 * toPrecision(123450.0, 3) -> "123000"<br>
 	 * toPrecision(123450.0, 2) -> "1.2e5"<br>
 	 * </code>
-	 * <p>
 	 *
+	 * @param value         the value to format
+	 * @param precision     the number of significant digits to format
+	 * @param formatOptions additional options for this number's formatting
+	 * @param resultBuilder the buffer to append the formatted value to
 	 * @throws IllegalArgumentException when <code>precision &lt; MIN_PRECISION_DIGITS</code> or
 	 *                                  <code>precision > MAX_PRECISION_DIGITS</code>
 	 */
@@ -697,6 +738,10 @@ public final class DoubleToStringConverter {
 	 * Format {@code value} at the given precision directly into a caller-provided byte array. The array is written using
 	 * the same ASCII encoding as {@link Buffer} and must be large enough to hold the result.
 	 *
+	 * @param value         the value to format
+	 * @param precision     the number of significant digits to format
+	 * @param formatOptions additional options for this number's formatting
+	 * @param result        the array to write the formatted value to
 	 * @return the number of bytes written
 	 */
 	public static int toPrecisionBytes(double value, int precision, FormatOptions formatOptions, byte[] result) {
@@ -711,6 +756,20 @@ public final class DoubleToStringConverter {
 		}
 	}
 
+	/**
+	 * Computes {@code precision} significant digits of {@code value}, using the given formatting options.
+	 *
+	 * @param value             the value to format
+	 * @param precision         the number of significant digits to format
+	 * @param symbols           the symbols to use for special values and exponents
+	 * @param explicitPlus      whether to emit a {@code '+'} before positive values
+	 * @param spaceWhenPositive whether to emit a space before positive values
+	 * @param alternateForm     whether to always emit a decimal point
+	 * @param width             the minimum output width
+	 * @param zeroPad           whether to pad with zeros instead of spaces
+	 * @param leftAdjust        whether to left-adjust the output
+	 * @param resultBuilder     the buffer to append the formatted value to
+	 */
 	public static void toPrecision(
 		double value, int precision, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
 		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
@@ -786,6 +845,21 @@ public final class DoubleToStringConverter {
 		}
 	}
 
+	/**
+	 * Computes a hexadecimal exponential representation with {@code requestedDigits} after the decimal point, using the
+	 * given formatting options.
+	 *
+	 * @param value             the value to format
+	 * @param requestedDigits   the number of digits after the decimal place, or {@code -1}
+	 * @param symbols           the symbols to use for special values and exponents
+	 * @param explicitPlus      whether to emit a {@code '+'} before positive values
+	 * @param spaceWhenPositive whether to emit a space before positive values
+	 * @param alternateForm     whether to always emit a decimal point
+	 * @param width             the minimum output width
+	 * @param zeroPad           whether to pad with zeros instead of spaces
+	 * @param leftAdjust        whether to left-adjust the output
+	 * @param resultBuilder     the buffer to append the formatted value to
+	 */
 	public static void toHex(
 		double value, int requestedDigits, Symbols symbols, boolean explicitPlus, boolean spaceWhenPositive,
 		boolean alternateForm, int width, boolean zeroPad, boolean leftAdjust, Buffer resultBuilder
@@ -1037,7 +1111,9 @@ public final class DoubleToStringConverter {
 		char hexExponent,
 		char hexBase
 	) {
+		/** Symbols for lowercase output. */
 		public static final Symbols LOWER_SYMBOLS = new Symbols("inf", "nan", 'e', 'x', 'p', 'a');
+		/** Symbols for uppercase output. */
 		public static final Symbols UPPER_SYMBOLS = new Symbols("INF", "NAN", 'E', 'X', 'P', 'A');
 	}
 
@@ -1057,6 +1133,7 @@ public final class DoubleToStringConverter {
 		boolean zeroPad,
 		boolean leftAdjust
 	) {
+		/** The default formatting options. */
 		public static final FormatOptions DEFAULT = new FormatOptions(
 			Symbols.LOWER_SYMBOLS, false, false, false, -1, false, false
 		);
