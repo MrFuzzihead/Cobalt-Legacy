@@ -18,6 +18,7 @@ class StringFormat {
 
 		int arg = 1;
 		final Varargs args;
+		final FormatDesc desc = new FormatDesc();
 		FormatDesc current;
 
 		FormatState(LuaString format, Buffer buffer, Varargs args) {
@@ -74,7 +75,8 @@ class StringFormat {
 
 			int argIndex = ++format.arg;
 			LuaValue value = format.args.arg(argIndex);
-			FormatDesc desc = new FormatDesc(fmt, i);
+			FormatDesc desc = format.desc;
+			desc.reset(fmt, i);
 			i += desc.length;
 
 			switch (desc.conversion) {
@@ -142,6 +144,7 @@ class StringFormat {
 		if (value instanceof LuaInteger i) return i.checkLong();
 
 		double asDouble = value.checkDouble();
+		if (!Double.isFinite(asDouble)) throw ErrorFactory.argError(arg, "not a number in proper range");
 		if (asDouble < 9223372036854775807.0) {
 			// If the value fits within a signed long, convert it directly.
 			var asLong = (long) asDouble;
@@ -151,7 +154,7 @@ class StringFormat {
 			// Java doesn't have support (AFAICT) for converting doubles to unsigned longs. We instead
 			// convert to a big decimal, and restrict ourselves to values less than U64_MAX.
 			var asBigDecimal = new BigDecimal(asDouble);
-			if (asBigDecimal.compareTo(U64_MAX) <= 0) return asBigDecimal.longValue();
+			if (asBigDecimal.compareTo(U64_MAX) < 0) return asBigDecimal.longValue();
 		}
 
 		// The Lua 5.2 error here is "not a non-negative number in proper range". However, we support negative numbers
@@ -171,7 +174,7 @@ class StringFormat {
 					if (Double.isNaN(value)) buf.append("(0/0)");
 					else if (value == Double.POSITIVE_INFINITY) buf.append("1e9999");
 					else if (value == Double.NEGATIVE_INFINITY) buf.append("-1e9999");
-					else if ((long) value == value) buf.append(Long.toString((long) value));
+					else if ((long) value == value && !(value == 0.0 && Double.doubleToRawLongBits(value) != 0)) buf.append(Long.toString((long) value));
 					else DoubleToStringConverter.toHex(value, -1, DoubleToStringConverter.FormatOptions.DEFAULT, buf);
 				}
 			}

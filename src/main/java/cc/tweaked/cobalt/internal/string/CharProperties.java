@@ -7,6 +7,12 @@ public final class CharProperties {
 	private CharProperties() {
 	}
 
+	/**
+	 * Check whether a character is an ASCII letter, digit, or underscore.
+	 *
+	 * @param c The character to check.
+	 * @return Whether the character is alphanumeric.
+	 */
 	public static boolean isAlphaNum(int c) {
 		return c >= '0' && c <= '9'
 			|| c >= 'a' && c <= 'z'
@@ -14,22 +20,53 @@ public final class CharProperties {
 			|| c == '_';
 	}
 
+	/**
+	 * Check whether a character is an ASCII letter.
+	 *
+	 * @param c The character to check.
+	 * @return Whether the character is alphabetic.
+	 */
 	public static boolean isAlpha(int c) {
 		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
 	}
 
+	/**
+	 * Check whether a character is an ASCII digit.
+	 *
+	 * @param c The character to check.
+	 * @return Whether the character is a digit.
+	 */
 	public static boolean isDigit(int c) {
 		return c >= '0' && c <= '9';
 	}
 
+	/**
+	 * Check whether a character is considered whitespace by Lua.
+	 *
+	 * @param c The character to check.
+	 * @return Whether the character is whitespace.
+	 */
 	public static boolean isSpace(int c) {
-		return c <= ' ';
+		// Lua whitespace: space, horizontal tab, newline, vertical tab, form feed, carriage return.
+		return c == ' ' || (c >= '\t' && c <= '\r');
 	}
 
+	/**
+	 * Check whether a character is a hexadecimal digit.
+	 *
+	 * @param c The character to check.
+	 * @return Whether the character is a hexadecimal digit.
+	 */
 	public static boolean isHex(int c) {
 		return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F';
 	}
 
+	/**
+	 * Get the numeric value of a hexadecimal digit.
+	 *
+	 * @param c The character to convert, which must be a valid hexadecimal digit.
+	 * @return The value in the range 0 to 15.
+	 */
 	public static int hexValue(int c) {
 		// Terrible bit twiddling right here:
 		// 'A'..'F' corresponds to 0x41..0x46, and 'a'..'f' to 0x61..0x66. So bitwise and with 0xf

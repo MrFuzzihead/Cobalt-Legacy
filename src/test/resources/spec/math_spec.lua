@@ -29,6 +29,19 @@ describe("The math library", function()
 		it("fails with three arguments", function()
 			expect.error(math.random, 1, 2, 3):eq("wrong number of arguments")
 		end)
+
+		it("handles wide intervals without overflowing", function()
+			math.randomseed(1007)
+			local low, high = -2^62, 2^62
+			local first = math.random(low, high)
+			local different = false
+			for _ = 1, 20 do
+				local value = math.random(low, high)
+				expect(value >= low and value <= high):eq(true)
+				if value ~= first then different = true end
+			end
+			expect(different):eq(true)
+		end)
 	end)
 
 	describe("math.atan", function()

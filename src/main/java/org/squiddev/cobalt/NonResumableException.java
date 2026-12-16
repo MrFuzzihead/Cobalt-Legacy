@@ -33,6 +33,11 @@ public class NonResumableException extends RuntimeException {
 	@Serial
 	private static final long serialVersionUID = 199865548299276933L;
 
+	/**
+	 * Create a new non-resumable exception.
+	 *
+	 * @param message The error message.
+	 */
 	public NonResumableException(String message) {
 		super(message);
 	}

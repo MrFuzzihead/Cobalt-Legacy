@@ -31,9 +31,42 @@
 
 package cc.tweaked.cobalt.internal.doubles;
 
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.checker.signedness.qual.Unsigned;
 
 final class BigNumDtoa {
+	private static final ThreadLocal<@Nullable Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+	private static final class Scratch {
+		final Bignum numerator = new Bignum();
+		final Bignum denominator = new Bignum();
+		final Bignum deltaMinus = new Bignum();
+		final Bignum deltaPlus = new Bignum();
+		boolean inUse;
+
+		void reset() {
+			numerator.setZero();
+			denominator.setZero();
+			deltaMinus.setZero();
+			deltaPlus.setZero();
+		}
+	}
+
+	private static Scratch borrowScratch() {
+		Scratch scratch = SCRATCH.get();
+		if (scratch == null) {
+			scratch = new Scratch();
+			SCRATCH.set(scratch);
+		}
+		if (scratch.inUse) return new Scratch();
+		scratch.inUse = true;
+		return scratch;
+	}
+
+	private static void releaseScratch(Scratch scratch) {
+		scratch.inUse = false;
+	}
+
 	public enum BignumDtoaMode {
 		/**
 		 * Return a fixed number of digits after the decimal point.
@@ -103,31 +136,36 @@ final class BigNumDtoa {
 			return;
 		}
 
-		int[] estimatedPoint = new int[1];
-		Bignum numerator = new Bignum();
-		Bignum denominator = new Bignum();
-		Bignum deltaMinus = new Bignum();
-		Bignum deltaPlus = new Bignum();
-		// Make sure the bignum can grow large enough. The smallest double equals
-		// 4e-324. In this case the denominator needs fewer than 324*4 binary digits.
-		// The maximum double is 1.7976931348623157e308 which needs fewer than
-		// 308*4 binary digits.
-		//DOUBLE_CONVERSION_ASSERT(Bignum.kMaxSignificantBits >= 324*4);
-		initialScaledStartValues(significand, exponent,
-			estimatePower,
-			numerator, denominator
-		);
-		// We now have v = (numerator / denominator) * 10^estimatePower.
-		fixupMultiply10(estimatePower, isEven, estimatedPoint,
-			numerator, denominator,
-			deltaMinus, deltaPlus);
-		buf.setPointPosition(estimatedPoint[0]);
-		// We now have v = (numerator / denominator) * 10^(decimalPoint-1), and
-		//  1 <= (numerator + deltaPlus) / denominator < 10
-		switch (mode) {
-			case FIXED -> bignumToFixed(requestedDigits, numerator, denominator, buf);
-			case PRECISION -> generateCountedDigits(requestedDigits, numerator, denominator, buf);
-			default -> throw new IllegalStateException("Unreachable");
+		Scratch scratch = borrowScratch();
+		try {
+			scratch.reset();
+			Bignum numerator = scratch.numerator;
+			Bignum denominator = scratch.denominator;
+			Bignum deltaMinus = scratch.deltaMinus;
+			Bignum deltaPlus = scratch.deltaPlus;
+			// Make sure the bignum can grow large enough. The smallest double equals
+			// 4e-324. In this case the denominator needs fewer than 324*4 binary digits.
+			// The maximum double is 1.7976931348623157e308 which needs fewer than
+			// 308*4 binary digits.
+			//DOUBLE_CONVERSION_ASSERT(Bignum.kMaxSignificantBits >= 324*4);
+			initialScaledStartValues(significand, exponent,
+				estimatePower,
+				numerator, denominator
+			);
+			// We now have v = (numerator / denominator) * 10^estimatePower.
+			int estimatedPoint = fixupMultiply10(estimatePower, isEven,
+				numerator, denominator,
+				deltaMinus, deltaPlus);
+			buf.setPointPosition(estimatedPoint);
+			// We now have v = (numerator / denominator) * 10^(decimalPoint-1), and
+			//  1 <= (numerator + deltaPlus) / denominator < 10
+			switch (mode) {
+				case FIXED -> bignumToFixed(requestedDigits, numerator, denominator, buf);
+				case PRECISION -> generateCountedDigits(requestedDigits, numerator, denominator, buf);
+				default -> throw new IllegalStateException("Unreachable");
+			}
+		} finally {
+			releaseScratch(scratch);
 		}
 	}
 
@@ -512,9 +550,8 @@ final class BigNumDtoa {
 	 * estimatedPower) but do not touch the numerator or denominator.
 	 * Otherwise the routine multiplies the numerator and the deltas by 10.
 	 */
-	private static void fixupMultiply10(
+	private static int fixupMultiply10(
 		int estimatedPower, boolean isEven,
-		int[] decimalPoint,
 		Bignum numerator, Bignum denominator,
 		Bignum deltaMinus, Bignum deltaPlus
 	) {
@@ -529,9 +566,8 @@ final class BigNumDtoa {
 		if (inRange) {
 			// Since numerator + deltaPlus >= denominator we already have
 			// 1 <= numerator/denominator < 10. Simply update the estimatedPower.
-			decimalPoint[0] = estimatedPower + 1;
+			return estimatedPower + 1;
 		} else {
-			decimalPoint[0] = estimatedPower;
 			numerator.times10();
 			if (Bignum.equal(deltaMinus, deltaPlus)) {
 				deltaMinus.times10();
@@ -540,6 +576,7 @@ final class BigNumDtoa {
 				deltaMinus.times10();
 				deltaPlus.times10();
 			}
+			return estimatedPower;
 		}
 	}
 

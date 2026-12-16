@@ -1,0 +1,94 @@
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Benchmark suite to run"
+        required: true
+        default: fast
+        type: choice
+        options:
+          - fast
+          - full
+      filter:
+        description: "Optional JMH filter (substring or regex, comma-separated); empty runs everything"
+        required: false
+        default: ""
+        type: string
+      profiler:
+        description: "Optional JMH profiler; empty runs without one (supported: gc)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: JMH benchmarks (${{ inputs.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Run benchmark suite
+        env:
+          BENCH_SUITE: ${{ inputs.suite }}
+          BENCH_FILTER: ${{ inputs.filter }}
+          BENCH_PROF: ${{ inputs.profiler }}
+        run: |
+          set -euo pipefail
+
+          case "$BENCH_SUITE" in
+            fast) task=benchmarkFast ;;
+            full) task=benchmarkFull ;;
+            *)
+              echo "Unsupported benchmark suite: $BENCH_SUITE" >&2
+              exit 2
+              ;;
+          esac
+
+          args=(--no-daemon)
+          if [[ -n "$BENCH_FILTER" ]]; then
+            args+=("-PbenchmarkFilter=$BENCH_FILTER")
+          fi
+          if [[ -n "$BENCH_PROF" ]]; then
+            case "$BENCH_PROF" in
+              gc) args+=("-PbenchmarkProf=$BENCH_PROF") ;;
+              *)
+                echo "Unsupported profiler: $BENCH_PROF (supported: gc)" >&2
+                exit 2
+                ;;
+            esac
+          fi
+
+          ./gradlew "$task" "${args[@]}"
+
+      - name: Upload benchmark JSON results
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ inputs.suite }}-${{ github.run_id }}
+          path: build/reports/benchmarks/*.json
+          if-no-files-found: error

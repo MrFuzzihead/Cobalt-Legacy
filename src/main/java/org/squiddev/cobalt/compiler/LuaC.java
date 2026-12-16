@@ -30,9 +30,7 @@ import cc.tweaked.cobalt.internal.unwind.SuspendedAction;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.compiler.LoadState.FunctionFactory;
-import org.squiddev.cobalt.function.LuaInterpretedFunction;
-import org.squiddev.cobalt.lib.BaseLib;
-import org.squiddev.cobalt.lib.CoreLibraries;
+import org.squiddev.cobalt.function.LuaClosure;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,62 +39,109 @@ import static org.squiddev.cobalt.ValueFactory.valueOf;
 import static org.squiddev.cobalt.compiler.LoadState.checkMode;
 
 /**
- * Compiler for Lua.
+ * Compiler and bytecode reader for Lua.
  * <p>
- * Compiles lua source files into lua bytecode within a {@link Prototype},
- * loads lua binary files directly into a{@link Prototype},
- * and optionaly instantiates a {@link LuaInterpretedFunction} around the result
- * using a user-supplied environment.
+ * Compiles Lua source files into a {@link Prototype} and reads binary chunks when the {@link LuaState} has a
+ * {@link BytecodeFormat} configured. {@link LoadState} uses this class to obtain a prototype and then applies the
+ * state's {@link FunctionFactory} (by default {@link LoadState#interpretedFunction(Prototype, LuaValue)}) to create
+ * a {@link LuaClosure}.
  * <p>
- * Implements the {@link FunctionFactory} interface for loading
- * initialized chunks, which is an interface common to
- * lua bytecode compiling and java bytecode compiling.
- * <p>
- * The {@link LuaC} compiler is installed by default by the
- * {@link CoreLibraries} class
- * so in the following example, the default {@link LuaC} compiler
- * will be used:
- * <pre> {@code
- * LuaValue _G = JsePlatform.standardGlobals();
- * LoadState.load( new ByteArrayInputStream("print 'hello'".getBytes()), "main.lua", _G ).call();
- * } </pre>
+ * For example:
+ * <pre>{@code
+ * LuaState state = LuaState.builder().build();
+ * CoreLibraries.standardGlobals(state);
+ * Prototype p = LuaC.compile(state, in, "main.lua");
+ * LuaClosure chunk = LoadState.interpretedFunction(p, state.globals());
+ * }</pre>
  *
  * @see FunctionFactory
- * @see CoreLibraries
- * @see BaseLib
- * @see LuaValue
- * @see FunctionFactory
+ * @see LoadState
+ * @see LuaState
  * @see Prototype
  */
 public class LuaC {
+	/** Maximum number of registers in a prototype. */
 	public static final int MAXSTACK = 250;
+	/** Maximum number of upvalues in a prototype. */
 	public static final int LUAI_MAXUPVALUES = 60;
+	/** Maximum number of local variables in a prototype. */
 	public static final int LUAI_MAXVARS = 200;
 
+	/**
+	 * Set the opcode field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param o The opcode.
+	 * @return The updated instruction.
+	 */
 	public static int SET_OPCODE(int i, int o) {
 		return (i & ~Lua.MASK_OP) | ((o << Lua.POS_OP) & Lua.MASK_OP);
 	}
 
+	/**
+	 * Set the A field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param u The new A value.
+	 * @return The updated instruction.
+	 */
 	public static int SETARG_A(int i, int u) {
 		return (i & ~Lua.MASK_A) | ((u << Lua.POS_A) & Lua.MASK_A);
 	}
 
+	/**
+	 * Set the B field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param u The new B value.
+	 * @return The updated instruction.
+	 */
 	public static int SETARG_B(int i, int u) {
 		return (i & ~Lua.MASK_B) | ((u << Lua.POS_B) & Lua.MASK_B);
 	}
 
+	/**
+	 * Set the C field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param u The new C value.
+	 * @return The updated instruction.
+	 */
 	public static int SETARG_C(int i, int u) {
 		return (i & ~Lua.MASK_C) | ((u << Lua.POS_C) & Lua.MASK_C);
 	}
 
+	/**
+	 * Set the Bx field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param u The new Bx value.
+	 * @return The updated instruction.
+	 */
 	public static int SETARG_Bx(int i, int u) {
 		return (i & ~Lua.MASK_Bx) | ((u << Lua.POS_Bx) & Lua.MASK_Bx);
 	}
 
+	/**
+	 * Set the signed Bx field of an instruction.
+	 *
+	 * @param i The instruction.
+	 * @param u The new signed Bx value.
+	 * @return The updated instruction.
+	 */
 	public static int SETARG_sBx(int i, int u) {
 		return SETARG_Bx(i, u + Lua.MAXARG_sBx);
 	}
 
+	/**
+	 * Create an ABC-format instruction.
+	 *
+	 * @param o The opcode.
+	 * @param a The A operand.
+	 * @param b The B operand.
+	 * @param c The C operand.
+	 * @return The instruction.
+	 */
 	public static int CREATE_ABC(int o, int a, int b, int c) {
 		return ((o << Lua.POS_OP) & Lua.MASK_OP) |
 			((a << Lua.POS_A) & Lua.MASK_A) |
@@ -104,29 +149,65 @@ public class LuaC {
 			((c << Lua.POS_C) & Lua.MASK_C);
 	}
 
+	/**
+	 * Create an ABx-format instruction.
+	 *
+	 * @param o  The opcode.
+	 * @param a  The A operand.
+	 * @param bc The Bx operand.
+	 * @return The instruction.
+	 */
 	public static int CREATE_ABx(int o, int a, int bc) {
 		return ((o << Lua.POS_OP) & Lua.MASK_OP) |
 			((a << Lua.POS_A) & Lua.MASK_A) |
 			((bc << Lua.POS_Bx) & Lua.MASK_Bx);
 	}
 
+	/**
+	 * Create an Ax-format instruction.
+	 *
+	 * @param o The opcode.
+	 * @param a The Ax operand.
+	 * @return The instruction.
+	 */
 	public static int CREATE_Ax(int o, int a) {
 		return ((o << Lua.POS_OP) & Lua.MASK_OP) |
 			((a << Lua.POS_Ax) & Lua.MASK_Ax);
 	}
 
+	/**
+	 * Reallocate an integer array, preserving as many elements as fit.
+	 *
+	 * @param v The old array, or {@code null}.
+	 * @param n The new array size.
+	 * @return The new array.
+	 */
 	public static int[] realloc(int[] v, int n) {
 		int[] a = new int[n];
 		if (v != null) System.arraycopy(v, 0, a, 0, Math.min(v.length, n));
 		return a;
 	}
 
+	/**
+	 * Reallocate a byte array, preserving as many elements as fit.
+	 *
+	 * @param v The old array, or {@code null}.
+	 * @param n The new array size.
+	 * @return The new array.
+	 */
 	public static byte[] realloc(byte[] v, int n) {
 		byte[] a = new byte[n];
 		if (v != null) System.arraycopy(v, 0, a, 0, Math.min(v.length, n));
 		return a;
 	}
 
+	/**
+	 * Reallocate a short array, preserving as many elements as fit.
+	 *
+	 * @param v The old array, or {@code null}.
+	 * @param n The new array size.
+	 * @return The new array.
+	 */
 	public static short[] realloc(short[] v, int n) {
 		short[] a = new short[n];
 		if (v != null) System.arraycopy(v, 0, a, 0, Math.min(v.length, n));
@@ -144,11 +225,22 @@ public class LuaC {
 	 * @param name   Name of the chunk
 	 * @return The compiled code
 	 * @throws CompileException If there is a syntax error.
+	 * @throws LuaError        If loading the chunk fails.
 	 */
 	public static Prototype compile(LuaState state, InputStream stream, String name) throws CompileException, LuaError {
 		return compile(state, stream, valueOf(name));
 	}
 
+	/**
+	 * Compile a prototype or load as a binary chunk.
+	 *
+	 * @param state  The current Lua state.
+	 * @param stream The stream to read.
+	 * @param name   Name of the chunk.
+	 * @return The compiled code.
+	 * @throws CompileException If there is a syntax error.
+	 * @throws LuaError        If loading the chunk fails.
+	 */
 	public static Prototype compile(LuaState state, InputStream stream, LuaString name) throws CompileException, LuaError {
 		Object result = SuspendedAction.noYield(() -> {
 			try {
@@ -162,6 +254,18 @@ public class LuaC {
 		return (Prototype) result;
 	}
 
+	/**
+	 * Compile a prototype or load a binary chunk from a yielding input reader.
+	 *
+	 * @param state  The current Lua state.
+	 * @param stream The input reader to read from.
+	 * @param name   Name of the chunk.
+	 * @param mode   The allowed chunk modes, or {@code null} to allow both.
+	 * @return The compiled code.
+	 * @throws CompileException If there is a syntax error or the mode is disallowed.
+	 * @throws LuaError        If loading the chunk fails.
+	 * @throws UnwindThrowable If reading from the stream yields.
+	 */
 	@AutoUnwind
 	public static Prototype compile(LuaState state, InputReader stream, LuaString name, LuaString mode) throws CompileException, LuaError, UnwindThrowable {
 		int firstByte = stream.read();
@@ -187,14 +291,28 @@ public class LuaC {
 		return parser.mainFunction();
 	}
 
+	/**
+	 * An input reader which reads from an {@link InputStream}.
+	 */
 	public static final class InputStreamReader extends InputReader {
 		private final @Nullable LuaState state;
 		private final InputStream stream;
 
+		/**
+		 * Create a reader for an input stream, without an associated Lua state.
+		 *
+		 * @param stream The stream to read from.
+		 */
 		public InputStreamReader(InputStream stream) {
 			this(null, stream);
 		}
 
+		/**
+		 * Create a reader for an input stream.
+		 *
+		 * @param state  The Lua state to check for interrupts, or {@code null}.
+		 * @param stream The stream to read from.
+		 */
 		public InputStreamReader(@Nullable LuaState state, InputStream stream) {
 			this.state = state;
 			this.stream = stream;

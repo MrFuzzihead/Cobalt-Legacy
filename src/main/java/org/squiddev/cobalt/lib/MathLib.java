@@ -50,6 +50,12 @@ public final class MathLib {
 	private MathLib() {
 	}
 
+	/**
+	 * Register the math library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		var self = new MathLib();
 		final RegisteredFunction[] functions = new RegisteredFunction[]{
@@ -227,10 +233,15 @@ public final class MathLib {
 			// If n + 1 is a power of 2, truncate it.
 			if ((n & (n + 1)) == 0) return random & n;
 
-			// Compute next power of 2 after n, minus 1.
-			long lim = (1L << (64 - Long.numberOfLeadingZeros(n))) - 1;
-			assert (lim & (lim + 1)) == 0;
-			assert lim > n && lim >> 1 < n;
+			// Compute the smallest (2^b - 1) not smaller than the unsigned value n. Using unsigned shifts
+			// handles ranges whose width overflows a signed long (for example low = -2^62, high = 2^62).
+			long lim = n;
+			lim |= lim >>> 1;
+			lim |= lim >>> 2;
+			lim |= lim >>> 4;
+			lim |= lim >>> 8;
+			lim |= lim >>> 16;
+			lim |= lim >>> 32;
 
 			// Project our random number into the range 0..lim.
 			random &= lim;

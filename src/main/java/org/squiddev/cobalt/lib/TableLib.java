@@ -34,6 +34,8 @@ import org.squiddev.cobalt.function.LibFunction;
 import org.squiddev.cobalt.function.LuaFunction;
 import org.squiddev.cobalt.function.RegisteredFunction;
 
+import java.util.Arrays;
+
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 import static org.squiddev.cobalt.ValueFactory.varargsOf;
@@ -54,10 +56,18 @@ public final class TableLib {
 	private static final int TABLE_READ = 1;
 	private static final int TABLE_WRITE = 1 << 1;
 	private static final int TABLE_LEN = 1 << 2;
+	// Bound preallocation requests from Lua to avoid OOM/overflow bombs.
+	private static final int MAX_PREALLOC = 1 << 20;
 
 	private TableLib() {
 	}
 
+	/**
+	 * Register the table library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LuaTable t = RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.of("getn", TableLib::getn),
@@ -119,9 +129,19 @@ public final class TableLib {
 		// create(seq[, rest]) -> table
 		int seq = arg1.checkInteger();
 		int rest = arg2.optInteger(0);
-		if (seq < 0 || seq >= Integer.MAX_VALUE - 1) throw ErrorFactory.argError(1, "out of range");
-		if (rest < 0 || rest >= Integer.MAX_VALUE - 1) throw ErrorFactory.argError(1, "out of range");
+		if (seq < 0 || seq > MAX_PREALLOC) throw ErrorFactory.argError(1, "out of range");
+		if (rest < 0 || rest > MAX_PREALLOC) throw ErrorFactory.argError(2, "out of range");
 		return new LuaTable(seq, rest);
+	}
+
+	private static void checkInsertPosition(int position, int size) throws LuaError {
+		if (position < 1 || position > (long) size + 1) throw ErrorFactory.argError(2, "position out of bounds");
+	}
+
+	private static void checkRemovePosition(int position, int size) throws LuaError {
+		if (position != size && (position < 1 || position > (long) size + 1)) {
+			throw ErrorFactory.argError(2, "position out of bounds");
+		}
 	}
 
 	private static Varargs remove(LuaState state, DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
@@ -129,27 +149,29 @@ public final class TableLib {
 		LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
 
 		if (table instanceof LuaTable tbl && tbl.getMetatable(state) == null) {
-			// Optimised case where we can access the table directly.
+			// Optimized case where we can access the table directly.
 			int size = tbl.length();
 			int pos = args.arg(2).optInteger(size);
-			if (pos > size) return NONE; // Lua 5.2 would throw an error here. Not clear what the best option is!
+			checkRemovePosition(pos, size);
+
 			LuaValue v = tbl.rawget(pos);
-			tbl.move(pos + 1, pos, size - pos);
-			tbl.rawset(size, NIL);
+			if (pos < size) tbl.move(pos + 1, pos, size - pos);
+			tbl.rawset(Math.max(pos, size), NIL);
 			return v;
 		}
 
 		return SuspendedAction.run(frame, () -> {
 			int size = OperationHelper.intLength(state, table);
 			int pos = args.arg(2).optInteger(size);
-			if (pos > size) return NONE;
+			checkRemovePosition(pos, size);
 
 			LuaValue v = OperationHelper.getTable(state, table, pos);
-			for (; pos < size; pos++) {
-				LuaValue value = OperationHelper.getTable(state, table, pos + 1);
-				OperationHelper.setTable(state, table, pos, value);
+			int i = pos;
+			for (; i < size; i++) {
+				LuaValue value = OperationHelper.getTable(state, table, i + 1);
+				OperationHelper.setTable(state, table, i, value);
 			}
-			OperationHelper.setTable(state, table, pos, NIL);
+			OperationHelper.setTable(state, table, i, NIL);
 			return v;
 		});
 	}
@@ -189,7 +211,7 @@ public final class TableLib {
 			case 2 -> {
 				LuaValue value = args.arg(2);
 				if (table instanceof LuaTable tbl && table.getMetatable(state) == null) {
-					// Optimised case where we can access the table directly.
+					// Optimized case where we can access the table directly.
 					tbl.rawset(tbl.length() + 1, value);
 					return NONE;
 				}
@@ -205,17 +227,18 @@ public final class TableLib {
 				LuaValue value = args.arg(3);
 
 				if (table instanceof LuaTable tbl && table.getMetatable(state) == null) {
-					// Optimised case where we can access the table directly.
-					int end = Math.max(tbl.length() + 1, position);
-					tbl.move(position, position + 1, end - position);
+					// Optimized case where we can access the table directly.
+					int size = tbl.length();
+					checkInsertPosition(position, size);
+					tbl.move(position, position + 1, size + 1 - position);
 					tbl.rawset(position, value);
 					return NONE;
 				}
 
 				return SuspendedAction.run(frame, () -> {
-					int end = Math.max(OperationHelper.intLength(state, table) + 1, position);
-
-					for (int i = end; i > position; i--) {
+					int size = OperationHelper.intLength(state, table);
+					checkInsertPosition(position, size);
+					for (int i = size + 1; i > position; i--) {
 						OperationHelper.setTable(state, table, i, OperationHelper.getTable(state, table, i - 1));
 					}
 					OperationHelper.setTable(state, table, position, value);
@@ -247,11 +270,18 @@ public final class TableLib {
 			throw ErrorFactory.argError(4, "destination wrap around");
 		}
 
-		// If we've moving within the current table and have no metamethods, go through the table directly -
+		// If we're moving within the current table and have no metamethods, go through the table directly -
 		// should be more optimal.
 		if (source == dest && source instanceof LuaTable table && source.getMetatable(state) == null) {
 			table.move(from, to, count);
 			return table;
+		}
+
+		// Plain tables need no metamethod handling, so use raw accesses directly instead of the yielding path.
+		if (source instanceof LuaTable src && src.getMetatable(state) == null
+			&& dest instanceof LuaTable dst && dst.getMetatable(state) == null) {
+			for (int i = 0; i < count; i++) dst.rawset(to + i, src.rawget(from + i));
+			return dst;
 		}
 
 		// Otherwise do the "proper implementation.
@@ -271,6 +301,14 @@ public final class TableLib {
 		});
 	}
 
+	/**
+	 * Implement {@code table.pack}.
+	 *
+	 * @param state The current Lua state.
+	 * @param args  The values to pack.
+	 * @return A table containing the values and an {@code n} field.
+	 * @throws LuaError If packing fails.
+	 */
 	public static LuaValue pack(LuaState state, Varargs args) throws LuaError {
 		int count = args.count();
 		LuaTable table = new LuaTable(count, 1);
@@ -281,8 +319,16 @@ public final class TableLib {
 
 	// "sort" (table [, comp]) -> void
 	private static class Sort {
+
 		private static Varargs sort(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable {
 			LuaValue table = checkTableLike(state, args, 1, TABLE_READ | TABLE_WRITE | TABLE_LEN);
+
+			if (table instanceof LuaTable plain && plain.getMetatable(state) == null && args.arg(2).isNil()) {
+				int n = plain.length();
+				if (n <= 1) return NONE;
+				if (tryFastSort(plain, n)) return NONE;
+			}
+
 			return SuspendedAction.run(di, () -> {
 				int n = OperationHelper.intLength(state, table);
 
@@ -290,6 +336,32 @@ public final class TableLib {
 				if (n > 1) heapSort(state, table, n, compare);
 				return NONE;
 			});
+		}
+
+		/**
+		 * Sort plain tables containing only integer values using a primitive sort without going through the yielding
+		 * path. If the table contains duplicates, fall back to the heap sort so tie ordering is unchanged.
+		 */
+		private static boolean tryFastSort(LuaTable table, int n) {
+			LuaValue[] values = new LuaValue[n];
+			long[] keys = new long[n];
+			for (int i = 0; i < n; i++) {
+				LuaValue value = table.rawget(i + 1);
+				if (!(value instanceof LuaInteger integer)) return false;
+				values[i] = value;
+				// Signed integer value in the high bits, original index in the low bits.
+				keys[i] = ((long) integer.intValue() << 32) | i;
+			}
+
+			Arrays.sort(keys);
+
+			// Equal values can be reordered by Arrays.sort differently to heapSort. Fall back in that case.
+			for (int i = 1; i < n; i++) {
+				if ((int) (keys[i - 1] >> 32) == (int) (keys[i] >> 32)) return false;
+			}
+
+			for (int i = 0; i < n; i++) table.rawset(i + 1, values[(int) keys[i]]);
+			return true;
 		}
 
 		@AutoUnwind
@@ -384,6 +456,12 @@ public final class TableLib {
 	/**
 	 * {@code unpack(table[, start[, stop]])}
 	 */
+	private static int unpackSize(int start, int end) throws LuaError {
+		long size = (long) end - start + 1;
+		if (size < 0 || size > StringLib.MAX_RESULTS) throw new LuaError("too many results to unpack");
+		return (int) size;
+	}
+
 	private static Varargs unpack(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable {
 		LuaValue table = args.arg(1);
 		int start = args.arg(2).optInteger(1);
@@ -395,10 +473,8 @@ public final class TableLib {
 			int end = endValue.isNil() ? tbl.length() : endValue.checkInteger();
 			if (start > end) return NONE;
 
-			long size = (long) end - start + 1;
-			if (size < 0 || size >= Integer.MAX_VALUE) throw new LuaError("too many results to unpack");
-
-			LuaValue[] values = new LuaValue[(int) size];
+			int size = unpackSize(start, end);
+			LuaValue[] values = new LuaValue[size];
 			for (int i = 0; i < size; i++) values[i] = tbl.rawget(start + i);
 			return varargsOf(values);
 		}
@@ -408,10 +484,10 @@ public final class TableLib {
 			int end = endValue.isNil() ? OperationHelper.intLength(state, table) : endValue.checkInteger();
 			if (start > end) return NONE;
 
-			LuaValue[] values = new LuaValue[end - start + 1];
-			for (int i = start; i <= end; i++) {
-				LuaValue value = OperationHelper.getTable(state, table, i);
-				values[i - start] = value;
+			int size = unpackSize(start, end);
+			LuaValue[] values = new LuaValue[size];
+			for (int i = 0; i < size; i++) {
+				values[i] = OperationHelper.getTable(state, table, start + i);
 			}
 			return varargsOf(values);
 		});

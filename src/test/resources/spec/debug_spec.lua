@@ -68,6 +68,18 @@ describe("The debug library", function()
 		end)
 	end)
 
+	describe("debug.setmetatable", function()
+		it("returns the object", function()
+			local value = {}
+			local mt = {}
+			expect(debug.setmetatable(value, mt)):eq(value)
+			expect(debug.getmetatable(value)):eq(mt)
+			expect(debug.setmetatable(value, nil)):eq(value)
+			expect(debug.getmetatable(value)):eq(nil)
+			expect(debug.setmetatable(1, nil)):eq(1)
+		end)
+	end)
+
 	describe("debug.getinfo", function()
 		it("a native function :lua>=5.3", function()
 			expect(debug.getinfo(print)):matches {

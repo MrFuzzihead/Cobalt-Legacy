@@ -1,0 +1,88 @@
+name: Consumer integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      cobalt_ref:
+        description: "Cobalt-Legacy Git ref to publish (empty uses the dispatched commit)"
+        required: false
+        default: ""
+        type: string
+      consumer_ref:
+        description: "Computercraft-Legacy Git ref to build"
+        required: false
+        default: main
+        type: string
+      cobalt_version:
+        description: "Local Cobalt version to publish to Maven Local (never published remotely)"
+        required: false
+        default: 0.9.10-local
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  consumer-integration:
+    name: Build Computercraft-Legacy against local Cobalt
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out Cobalt-Legacy
+        uses: actions/checkout@v4
+        with:
+          path: cobalt
+          ref: ${{ inputs.cobalt_ref || github.sha }}
+          persist-credentials: false
+
+      - name: Check out Computercraft-Legacy
+        uses: actions/checkout@v4
+        with:
+          repository: MrFuzzihead/Computercraft-Legacy
+          ref: ${{ inputs.consumer_ref }}
+          path: consumer
+          token: ${{ github.token }}
+          persist-credentials: false
+
+      - name: Set up Java 17 for Cobalt
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrappers executable
+        run: chmod +x cobalt/gradlew consumer/gradlew
+
+      - name: Publish Cobalt snapshot to Maven Local
+        env:
+          COBALT_VERSION: ${{ inputs.cobalt_version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$COBALT_VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
+            echo "Invalid Cobalt version: $COBALT_VERSION" >&2
+            exit 2
+          fi
+          cd cobalt
+          bash ./gradlew publishToMavenLocal -x test -x check \
+            -PcobaltVersion="$COBALT_VERSION" --no-daemon --stacktrace
+
+      - name: Set up Java 25 for Computercraft-Legacy
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Build Computercraft-Legacy against local Cobalt
+        env:
+          COBALT_VERSION: ${{ inputs.cobalt_version }}
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/cobalt/scripts/consumer-integration.sh" \
+            "$GITHUB_WORKSPACE/consumer" "$COBALT_VERSION"

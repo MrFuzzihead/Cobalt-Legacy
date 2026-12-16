@@ -253,22 +253,44 @@ final class FixedDtoa {
 			}
 		} else {  // We need 128 bits.
 			assert 64 < -exponent && -exponent <= 128;
-			UInt128 fractionals128 = new UInt128(fractionals, 0L);
-			fractionals128 = fractionals128.shift(-exponent - 64);
+			long high = fractionals;
+			long low = 0L;
+			int shift = -exponent - 64;
+			if (shift == 64) {
+				low = high;
+				high = 0L;
+			} else {
+				long newLow = high << (64 - shift);
+				long newHigh = high >>> shift;
+				high = newHigh;
+				low = newLow;
+			}
 			int point = 128;
+			final long mask32 = 0xFFFFFFFFL;
 			for (int i = 0; i < fractionalCount; ++i) {
-				if (fractionals128.isZero()) break;
+				if (high == 0L && low == 0L) break;
 				// As before: instead of multiplying by 10 we multiply by 5 and adjust the
 				// point location.
 				// This multiplication will not overflow for the same reasons as before.
-				fractionals128 = fractionals128.times(5L);
+				long accumulator = (low & mask32) * 5L;
+				long part = accumulator & mask32;
+				accumulator >>>= 32;
+				accumulator = accumulator + (low >>> 32) * 5L;
+				long newLow = (accumulator << 32) + part;
+				accumulator >>>= 32;
+				accumulator = accumulator + (high & mask32) * 5L;
+				part = accumulator & mask32;
+				accumulator >>>= 32;
+				accumulator = accumulator + (high >>> 32) * 5L;
+				long newHigh = (accumulator << 32) + part;
+				high = newHigh;
+				low = newLow;
 				point--;
-				UInt128.QuotientRemainder qr = fractionals128.divModPowerOf2(point);
-				@Unsigned int digit = qr.quotient;
-				fractionals128 = qr.remainder;
+				@Unsigned int digit = toUint(high >>> (point - 64));
+				high = high - (((long) digit) << (point - 64));
 				buf.append(digit);
 			}
-			if (fractionals128.bitAt(point - 1) == 1) {
+			if (((high >>> (point - 1 - 64)) & 1L) == 1L) {
 				buf.roundUp();
 			}
 		}

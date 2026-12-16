@@ -62,10 +62,21 @@ class PowersOfTenCache {
 		//maxExponent;  // Mark variable as used.
 		assert cachedPower.binaryExponent <= maxExponent;
 		decimalExponent[0] = cachedPower.decimalExponent;
-		power[0] = new DiyFp(cachedPower.significand, cachedPower.binaryExponent);
+		power[0] = cachedPower.diyFp;
 	}
 
-	private record CachedPower(@Unsigned long significand, int binaryExponent, int decimalExponent) {
+	private static final class CachedPower {
+		final @Unsigned long significand;
+		final int binaryExponent;
+		final int decimalExponent;
+		final DiyFp diyFp;
+
+		CachedPower(@Unsigned long significand, int binaryExponent, int decimalExponent) {
+			this.significand = significand;
+			this.binaryExponent = binaryExponent;
+			this.decimalExponent = decimalExponent;
+			this.diyFp = new DiyFp(significand, binaryExponent);
+		}
 	}
 
 	private static final CachedPower[] CACHED_POWERS = {

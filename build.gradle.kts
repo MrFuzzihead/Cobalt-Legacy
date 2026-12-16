@@ -1,4 +1,4 @@
-import org.gradle.kotlin.dsl.support.uppercaseFirstChar
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import java.time.Duration
 
 plugins {
@@ -10,7 +10,7 @@ plugins {
 group = "cc.tweaked"
 version = providers.environmentVariable("VERSION").filter { it.isNotBlank() }
 	.orElse(providers.gradleProperty("cobaltVersion").filter { it.isNotBlank() })
-	.orElse("0.9.9")
+	.orElse("0.9.10")
 	.get()
 
 java {
@@ -19,10 +19,15 @@ java {
 	}
 
 	withSourcesJar()
+	withJavadocJar()
 }
 
 jacoco {
 	toolVersion = "0.8.16"
+}
+
+dependencyLocking {
+	lockAllConfigurations()
 }
 
 repositories {
@@ -63,7 +68,8 @@ dependencies {
 fun runCheckerFramework(name: String, args: List<String>) {
 	val sourceSet = sourceSets.main.get()
 
-	val runCheckerFramework = tasks.register("checker${name.uppercaseFirstChar()}", JavaCompile::class) {
+	val suffix = name.substring(0, 1).uppercase() + name.substring(1)
+	val runCheckerFramework = tasks.register("checker$suffix", JavaCompile::class) {
 		description = "Runs CheckerFramework against the $name sources."
 		group = LifecycleBasePlugin.VERIFICATION_GROUP
 
@@ -71,7 +77,7 @@ fun runCheckerFramework(name: String, args: List<String>) {
 		source = sourceSet.java
 		classpath = sourceSets.main.get().compileClasspath
 
-		destinationDirectory = layout.buildDirectory.dir("classes/java/${sourceSet.name}Doubles")
+		destinationDirectory = layout.buildDirectory.dir("classes/java/checker/$name")
 
 		options.annotationProcessorPath = checkerFramework
 		options.compilerArgs.add("-proc:only")
@@ -118,8 +124,13 @@ val mainSource = sourceSets.main.get()
 val javaClassesDir = mainSource.java.classesDirectory.get()
 val untransformedClasses = project.layout.buildDirectory.dir("classes/uninstrumentedJava/main")
 
+val cleanInstrumentJava = tasks.register<Delete>("cleanInstrumentJava") {
+	description = "Removes stale instrumented classes."
+	delete(javaClassesDir)
+}
+
 val instrumentJava = tasks.register(mainSource.getTaskName("Instrument", "Java"), JavaExec::class) {
-	dependsOn(tasks.compileJava, "cleanInstrumentJava")
+	dependsOn(tasks.compileJava, cleanInstrumentJava)
 	inputs.dir(untransformedClasses).withPropertyName("inputDir")
 	outputs.dir(javaClassesDir).withPropertyName("outputDir")
 
@@ -139,29 +150,84 @@ tasks.compileJava {
 	finalizedBy(instrumentJava)
 }
 
+val verifyInstrumentedClasses by tasks.registering {
+	group = LifecycleBasePlugin.VERIFICATION_GROUP
+	description = "Verifies instrumented classes were produced for the configured Java toolchain and no source class is missing."
+	dependsOn(instrumentJava)
+
+	val instrumentedDir = javaClassesDir.asFile
+	val plainDir = untransformedClasses.get().asFile
+	val expectedMajor = 44 + java.toolchain.languageVersion.get().asInt()
+	doLast {
+		fun classFiles(dir: File): List<File> =
+			dir.walkTopDown().filter { it.isFile && it.extension == "class" }.toList()
+
+		val plain = classFiles(plainDir)
+		val instrumented = classFiles(instrumentedDir)
+		check(plain.isNotEmpty()) { "No uninstrumented classes found in ${plainDir.absolutePath}" }
+		check(instrumented.size >= plain.size) {
+			"Instrumented class count (${instrumented.size}) is smaller than source count (${plain.size})"
+		}
+
+		val plainNames = plain.map { it.relativeTo(plainDir).path }.toSet()
+		val instrumentedNames = instrumented.map { it.relativeTo(instrumentedDir).path }.toSet()
+		val missing = plainNames - instrumentedNames
+		check(missing.isEmpty()) { "Instrumentation dropped classes: ${missing.take(10)}" }
+		check("module-info.class" in instrumentedNames) { "Instrumented output is missing module-info.class" }
+		val generatedCount = instrumented.size - plain.size
+		check(generatedCount > 0) { "Instrumentation generated no additional classes." }
+
+		val badVersions = instrumented.mapNotNull { file ->
+			val relativePath = file.relativeTo(instrumentedDir).path
+			val header = file.inputStream().use { it.readNBytes(8) }
+			if (header.size < 8 || header[0] != 0xCA.toByte() || header[1] != 0xFE.toByte()) {
+				return@mapNotNull "$relativePath (not a class file)"
+			}
+			val major = ((header[6].toInt() and 0xFF) shl 8) or (header[7].toInt() and 0xFF)
+			when {
+				relativePath in plainNames && major != expectedMajor ->
+					"$relativePath (major $major, expected $expectedMajor)"
+				relativePath !in plainNames && (major > expectedMajor || major < 45) ->
+					"$relativePath (generated major $major, expected 45..$expectedMajor)"
+				else -> null
+			}
+		}
+		check(badVersions.isEmpty()) { "Unexpected class file versions: ${badVersions.take(10)}" }
+
+		logger.lifecycle(
+			"Verified {} instrumented classes ({} source, {} generated; Java {}).",
+			instrumented.size, plain.size, generatedCount, expectedMajor,
+		)
+	}
+}
+
 publishing {
 	publications {
 		register<MavenPublication>("maven") {
 			from(components["java"])
 
 			pom {
-				name = "Cobalt"
+				name = "Cobalt-Legacy"
 				description = "A reentrant fork of LuaJ for Lua 5.2"
-				url = "https://github.com/cc-tweaked/Cobalt"
+				url = "https://github.com/MrFuzzihead/Cobalt-Legacy"
 
 				scm {
-					url = "https://github.com/cc-tweaked/Cobalt.git"
+					url = "https://github.com/MrFuzzihead/Cobalt-Legacy.git"
 				}
 
 				issueManagement {
 					system = "github"
-					url = "https://github.com/cc-tweaked/Cobalt/issues"
+					url = "https://github.com/MrFuzzihead/Cobalt-Legacy/issues"
 				}
 
 				licenses {
 					license {
 						name = "MIT"
-						url = "https://github.com/cc-tweaked/Cobalt/blob/master/LICENSE"
+						url = "https://github.com/MrFuzzihead/Cobalt-Legacy/blob/main/LICENSE"
+					}
+					license {
+						name = "BSD-3-Clause"
+						url = "https://github.com/MrFuzzihead/Cobalt-Legacy/blob/main/LICENSE.doubles"
 					}
 				}
 			}
@@ -169,10 +235,33 @@ publishing {
 	}
 
 	repositories {
-		maven("https://maven.squiddev.cc") {
-			name = "SquidDev"
-			credentials(PasswordCredentials::class)
+		// Upstream's repository requires SquidDev credentials; only enable explicitly for compatibility.
+		if (providers.gradleProperty("publishSquidDev").isPresent) {
+			maven("https://maven.squiddev.cc") {
+				name = "SquidDev"
+				credentials(PasswordCredentials::class)
+			}
 		}
+	}
+}
+
+tasks.withType(AbstractArchiveTask::class).configureEach {
+	isPreserveFileTimestamps = false
+	isReproducibleFileOrder = true
+}
+
+tasks.withType(Jar::class).configureEach {
+	from(rootProject.file("LICENSE")) { into("META-INF") }
+	from(rootProject.file("LICENSE.doubles")) { into("META-INF") }
+}
+
+tasks.jar {
+	manifest {
+		attributes(
+			"Implementation-Title" to "Cobalt-Legacy",
+			"Implementation-Version" to project.version,
+			"Implementation-Vendor" to "MrFuzzihead",
+		)
 	}
 }
 
@@ -182,6 +271,7 @@ tasks.withType(JavaCompile::class) {
 
 tasks.test {
 	useJUnitPlatform()
+	providers.gradleProperty("cobalt.update").orNull?.let { systemProperty("cobalt.update", it) }
 	maxHeapSize = "1g"
 	timeout.set(Duration.ofMinutes(15))
 	maxParallelForks = 1
@@ -246,12 +336,35 @@ tasks.jacocoTestCoverageVerification {
 }
 
 tasks.check {
-	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported)
+	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported, verifyInstrumentedClasses)
+}
+
+fun JavaExec.configureBenchmarkRunner(mainClassName: String) {
+	val benchmarkProject = project
+
+	dependsOn(benchmarkProject.tasks.testClasses)
+	javaLauncher = benchmarkProject.javaToolchains.launcherFor(benchmarkProject.java.toolchain)
+	classpath(benchmarkProject.sourceSets.test.map { it.runtimeClasspath })
+	this.mainClass = mainClassName
+	systemProperty("benchmark.filter", benchmarkProject.providers.gradleProperty("benchmarkFilter").getOrElse(""))
+	systemProperty("benchmark.result", benchmarkProject.providers.gradleProperty("benchmarkResult").getOrElse(""))
+	systemProperty("benchmark.prof", benchmarkProject.providers.gradleProperty("benchmarkProf").getOrElse(""))
+}
+
+val benchmarkFast by tasks.registering(JavaExec::class) {
+	description = "Run the bounded fast JMH benchmark suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFast")
+}
+
+val benchmarkFull by tasks.registering(JavaExec::class) {
+	description = "Run the full JMH benchmark suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFull")
 }
 
 val benchmark by tasks.registering(JavaExec::class) {
-	description = "Run our benchmarking suite"
-
-	classpath(sourceSets.test.map { it.runtimeClasspath })
-	mainClass = "cc.tweaked.cobalt.benchmark.BenchmarkFull"
+	description = "Run our full benchmarking suite"
+	group = "benchmark"
+	configureBenchmarkRunner("cc.tweaked.cobalt.benchmark.BenchmarkFull")
 }

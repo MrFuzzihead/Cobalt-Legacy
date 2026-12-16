@@ -38,7 +38,7 @@ import static org.squiddev.cobalt.ValueFactory.*;
  * <p>
  * Almost all API's implemented in {@link LuaTable} are defined and documented in {@link LuaValue}.
  * <p>
- * If a table is needed, the one of the type-checking functions can be used such as {@link #checkTable()} or
+ * If a table is needed, then one of the type-checking functions can be used, such as {@link #checkTable()} or
  * {@link #optTable(LuaTable)}.
  * <p>
  * The main table operations are defined on {@link OperationHelper} and {@link LuaTable}
@@ -50,16 +50,16 @@ import static org.squiddev.cobalt.ValueFactory.*;
  * <li>{@link LuaTable#rawset(LuaValue, LuaValue)}</li>
  * </ul>
  * <p>
- * To iterate over key-value pairs from Java, use
+ * To iterate over key-value pairs from Java, use {@link #next(LuaValue)}:
  * <pre> {@code
- * LuaValue k = LuaValue.NIL;
- * while ( true ) {
- *    Varargs n = table.next(k);
- *    if ( (k = n.arg1()).isnil() )
- *       break;
- *    LuaValue v = n.arg(2)
- *    process( k, v )
- * }}</pre>
+ * LuaValue k = Constants.NIL;
+ * while (true) {
+ *     Varargs n = table.next(k);
+ *     if ((k = n.first()).isNil()) break;
+ *     LuaValue v = n.arg(2);
+ *     // process(k, v)
+ * }
+ * }</pre>
  * <p>
  * As with other types, {@link LuaTable} instances should be constructed via one of the table constructor
  * methods on {@link LuaValue}:
@@ -104,6 +104,7 @@ public final class LuaTable extends LuaValue {
 	 */
 	public LuaTable(int arraySize, int hashSize) {
 		super(TTABLE);
+		if (arraySize < 0 || hashSize < 0) throw new IllegalArgumentException("table size must be non-negative");
 		resize(arraySize, hashSize, false);
 	}
 
@@ -180,7 +181,14 @@ public final class LuaTable extends LuaValue {
 	 * @param count The number of values to move.
 	 */
 	public void move(int from, int to, int count) {
-		// TODO: Use System.arraycopy here where possible.
+		// If both ranges are in the array part, we can copy them directly. System.arraycopy handles overlap.
+		// Weak values need to go through the regular path so references are strengthened/weakened correctly.
+		if (!weakValues && count > 0 && from >= 1 && to >= 1
+			&& (long) from + count - 1 <= array.length && (long) to + count - 1 <= array.length) {
+			System.arraycopy(array, from - 1, array, to - 1, count);
+			return;
+		}
+
 		if (to >= from + count || to <= from) {
 			for (int i = 0; i < count; i++) rawset(to + i, rawget(from + i));
 		} else {
@@ -188,6 +196,11 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
+	/**
+	 * Get the length of the sequence part of this table.
+	 *
+	 * @return The table length.
+	 */
 	public int length() {
 		int a = array.length;
 		/*
@@ -261,14 +274,14 @@ public final class LuaTable extends LuaValue {
 	 * <p>
 	 * To iterate over all key-value pairs in a table you can use
 	 * <pre> {@code
-	 * LuaValue k = LuaValue.NIL;
-	 * while ( true ) {
-	 *    Varargs n = table.next(k);
-	 *    if ( (k = n.arg1()).isnil() )
-	 *       break;
-	 *    LuaValue v = n.arg(2)
-	 *    process( k, v )
-	 * }}</pre>
+	 * LuaValue k = Constants.NIL;
+	 * while (true) {
+	 *     Varargs n = table.next(k);
+	 *     if ((k = n.first()).isNil()) break;
+	 *     LuaValue v = n.arg(2);
+	 *     // process(k, v)
+	 * }
+	 * }</pre>
 	 *
 	 * @param key {@link LuaInteger} value identifying a key to start from,
 	 *            or {@link Constants#NIL} to start at the beginning
@@ -309,6 +322,7 @@ public final class LuaTable extends LuaValue {
 	private int findIndex(LuaValue key) {
 		// Return the first entry
 		if (key.isNil()) return 0;
+		key = normalizeKey(key);
 
 		// Its in the array part so just return that
 		int arrayIndex = arraySlot(key);
@@ -456,6 +470,7 @@ public final class LuaTable extends LuaValue {
 			lastFree = 0;
 		} else {
 			int lsize = log2(size);
+			if (lsize >= 31) throw new IllegalArgumentException("table size too large");
 			size = 1 << lsize;
 
 			keys = new Object[size];
@@ -631,7 +646,24 @@ public final class LuaTable extends LuaValue {
 	 */
 	private void setNodeValue(int slot, LuaValue value) {
 		values[slot] = weakValues ? weaken(value) : value;
-		metatableFlags = 0;
+
+		int flags = metatableFlags;
+		if (flags != 0) {
+			Object slotKey = keys[slot];
+			if (slotKey instanceof LuaString key) {
+				int length = key.length();
+				if (length >= 4 && length <= 10 && key.byteAt(0) == '_' && key.byteAt(1) == '_') {
+					int flag = switch (length) {
+						case 4 -> key.equals(CachedMetamethod.EQ.getKey()) ? 1 << CachedMetamethod.EQ.ordinal() : 0;
+						case 5 -> key.equals(CachedMetamethod.LEN.getKey()) ? 1 << CachedMetamethod.LEN.ordinal() : 0;
+						case 7 -> key.equals(CachedMetamethod.INDEX.getKey()) ? 1 << CachedMetamethod.INDEX.ordinal() : 0;
+						case 10 -> key.equals(CachedMetamethod.NEWINDEX.getKey()) ? 1 << CachedMetamethod.NEWINDEX.ordinal() : 0;
+						default -> 0;
+					};
+					if (flag != 0) metatableFlags = flags & ~flag;
+				}
+			}
+		}
 	}
 
 	/**
@@ -737,6 +769,12 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
+	/**
+	 * Look up an integer key without invoking metamethods.
+	 *
+	 * @param search The key to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
 	public LuaValue rawget(int search) {
 		if (search > 0 && search <= array.length) {
 			return strengthen(array[search - 1]);
@@ -748,13 +786,32 @@ public final class LuaTable extends LuaValue {
 		}
 	}
 
+	private static LuaValue normalizeKey(LuaValue key) {
+		// Lua numeric keys compare equal by value, so -0.0 must be the same key as integer 0.
+		if (key instanceof LuaDouble d && d.doubleValue() == 0.0) return LuaInteger.valueOf(0);
+		return key;
+	}
+
+	/**
+	 * Look up a key without invoking metamethods.
+	 *
+	 * @param search The key to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
 	public LuaValue rawget(LuaValue search) {
+		search = normalizeKey(search);
 		if (search instanceof LuaInteger i) return rawget(i.intValue());
 
 		int node = getNode(search);
 		return node == -1 ? NIL : value(node);
 	}
 
+	/**
+	 * Look up a cached metamethod without invoking metamethods.
+	 *
+	 * @param search The metamethod to look up.
+	 * @return The stored value, or {@link Constants#NIL}.
+	 */
 	public LuaValue rawget(CachedMetamethod search) {
 		int flag = 1 << search.ordinal();
 		if ((metatableFlags & flag) != 0) return NIL;
@@ -799,18 +856,30 @@ public final class LuaTable extends LuaValue {
 			return true;
 		}
 
-		int node = getNode(key);
-		if (node == -1) {
-			if (hasNewIndex()) return false;
-		} else {
-			if (value(node) == NIL && hasNewIndex()) return false;
-			setNodeValue(node, value);
-			return true;
-		}
+		LuaValue actualKey = keyValue;
+		while (true) {
+			int node = getNode(key);
+			if (node != -1) {
+				if (value(node) == NIL && hasNewIndex()) return false;
+				setNodeValue(node, value);
+				return true;
+			}
 
-		assert !hasNewIndex();
-		rawset(key, value, keyValue);
-		return true;
+			if (hasNewIndex()) return false;
+			if (actualKey == null) actualKey = valueOf(key);
+			node = newKey(actualKey);
+			if (node != -1) {
+				setNodeValue(node, value);
+				return true;
+			}
+
+			// newKey rehashed and did not insert the key. Retry, as it may now belong in the array part.
+			if (key > 0 && key <= array.length) {
+				if (strengthen(array[key - 1]) == NIL && hasNewIndex()) return false;
+				array[key - 1] = weakValues ? weaken(value) : value;
+				return true;
+			}
+		}
 	}
 
 	/**
@@ -822,22 +891,34 @@ public final class LuaTable extends LuaValue {
 	 * @see OperationHelper#setTable(LuaState, LuaValue, LuaValue, LuaValue)
 	 */
 	boolean trySet(LuaValue key, LuaValue value) throws LuaError {
+		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) return trySet(keyI.intValue(), value, key);
 
-		int node = getNode(key);
-		if (node == -1) {
-			if (hasNewIndex()) return false;
-		} else {
-			if (value(node) == NIL && hasNewIndex()) return false;
-			setNodeValue(node, value);
-			return true;
-		}
+		while (true) {
+			int node = getNode(key);
+			if (node != -1) {
+				if (value(node) == NIL && hasNewIndex()) return false;
+				setNodeValue(node, value);
+				return true;
+			}
 
-		assert !hasNewIndex();
-		rawset(key, value);
-		return true;
+			if (hasNewIndex()) return false;
+			if (key.isNil()) throw new LuaError("table index is nil");
+			if (key instanceof LuaDouble d && Double.isNaN(d.doubleValue())) throw new LuaError("table index is NaN");
+			node = newKey(key);
+			if (node != -1) {
+				setNodeValue(node, value);
+				return true;
+			}
+		}
 	}
 
+	/**
+	 * Set an integer key without invoking metamethods.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 */
 	public void rawset(int key, LuaValue value) {
 		rawset(key, value, null);
 	}
@@ -863,13 +944,27 @@ public final class LuaTable extends LuaValue {
 		} while (true);
 	}
 
+	/**
+	 * Set a key without invoking metamethods.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 * @throws LuaError If the key is nil or NaN.
+	 */
 	public void rawset(LuaValue key, LuaValue value) throws LuaError {
 		if (key.isNil()) throw new LuaError("table index is nil");
 		if (key instanceof LuaDouble d && Double.isNaN(d.doubleValue())) throw new LuaError("table index is NaN");
 		rawsetImpl(key, value);
 	}
 
+	/**
+	 * Set a key without invoking metamethods or validating the key.
+	 *
+	 * @param key   The key to set.
+	 * @param value The value to store.
+	 */
 	public void rawsetImpl(LuaValue key, LuaValue value) {
+		key = normalizeKey(key);
 		if (key instanceof LuaInteger keyI) {
 			rawset(keyI.intValue(), value, key);
 			return;

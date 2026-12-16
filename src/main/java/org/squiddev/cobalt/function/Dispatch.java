@@ -13,30 +13,93 @@ public final class Dispatch {
 	private Dispatch() {
 	}
 
+	/**
+	 * Call a Lua value with no arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function) throws LuaError, UnwindThrowable {
 		return call(state, function, -1);
 	}
 
+	/**
+	 * Call a Lua value with no arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param stack    The stack slot of the function, or a negative value if unknown.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, int stack) throws LuaError, UnwindThrowable {
 		return function instanceof LuaFunction func
 			? callImpl(state, func)
 			: callImpl(state, getCallMetamethod(state, function, stack), function);
 	}
 
+	/**
+	 * Call a Lua value with one argument.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg      The argument.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg) throws LuaError, UnwindThrowable {
 		return call(state, function, arg, -1);
 	}
 
+	/**
+	 * Call a Lua value with one argument.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg      The argument.
+	 * @param stack    The stack slot of the function, or a negative value if unknown.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg, int stack) throws LuaError, UnwindThrowable {
 		return function instanceof LuaFunction func
 			? callImpl(state, func, arg)
 			: callImpl(state, getCallMetamethod(state, function, stack), function, arg);
 	}
 
+	/**
+	 * Call a Lua value with two arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg1     The first argument.
+	 * @param arg2     The second argument.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg1, LuaValue arg2) throws LuaError, UnwindThrowable {
 		return call(state, function, arg1, arg2, -1);
 	}
 
+	/**
+	 * Call a Lua value with two arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg1     The first argument.
+	 * @param arg2     The second argument.
+	 * @param stack    The stack slot of the function, or a negative value if unknown.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg1, LuaValue arg2, int stack) throws LuaError, UnwindThrowable {
 		return function instanceof LuaFunction func
 			? callImpl(state, func, arg1, arg2)
@@ -44,20 +107,66 @@ public final class Dispatch {
 
 	}
 
+	/**
+	 * Call a Lua value with three arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg1     The first argument.
+	 * @param arg2     The second argument.
+	 * @param arg3     The third argument.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg1, LuaValue arg2, LuaValue arg3) throws LuaError, UnwindThrowable {
 		return call(state, function, arg1, arg2, arg3, -1);
 	}
 
+	/**
+	 * Call a Lua value with three arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param arg1     The first argument.
+	 * @param arg2     The second argument.
+	 * @param arg3     The third argument.
+	 * @param stack    The stack slot of the function, or a negative value if unknown.
+	 * @return The first result.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static LuaValue call(LuaState state, LuaValue function, LuaValue arg1, LuaValue arg2, LuaValue arg3, int stack) throws LuaError, UnwindThrowable {
 		return function instanceof LuaFunction func
 			? callImpl(state, func, arg1, arg2, arg3)
 			: invokeImpl(state, getCallMetamethod(state, function, stack), ValueFactory.varargsOf(function, arg1, arg2, arg3)).first();
 	}
 
+	/**
+	 * Invoke a Lua value with the given arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param args     The arguments.
+	 * @return All results.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static Varargs invoke(LuaState state, LuaValue function, Varargs args) throws LuaError, UnwindThrowable {
 		return invoke(state, function, args, -1);
 	}
 
+	/**
+	 * Invoke a Lua value with the given arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function or callable value to invoke.
+	 * @param args     The arguments.
+	 * @param stack    The stack slot of the function, or a negative value if unknown.
+	 * @return All results.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	public static Varargs invoke(LuaState state, LuaValue function, Varargs args, int stack) throws LuaError, UnwindThrowable {
 		return function instanceof LuaFunction func
 			? invokeImpl(state, func, args)
@@ -179,6 +288,15 @@ public final class Dispatch {
 		return result;
 	}
 
+	/**
+	 * Resume a suspended function frame.
+	 *
+	 * @param state The current Lua state.
+	 * @param frame The frame to resume.
+	 * @return All results.
+	 * @throws UnwindThrowable If the function yields.
+	 * @throws LuaError        On a runtime error.
+	 */
 	public static Varargs invokeFrame(LuaState state, DebugFrame frame) throws UnwindThrowable, LuaError {
 		var function = frame.func;
 		return function instanceof LuaInterpretedFunction c

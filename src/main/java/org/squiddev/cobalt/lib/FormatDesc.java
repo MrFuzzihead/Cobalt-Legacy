@@ -30,6 +30,9 @@ import org.squiddev.cobalt.Buffer;
 import org.squiddev.cobalt.LuaError;
 import org.squiddev.cobalt.LuaString;
 
+/**
+ * A parsed {@code string.format} conversion specification.
+ */
 public class FormatDesc {
 	private static final int MAX_FLAGS = 5;
 	static final int LEFT_ADJUST = 1 << 0;
@@ -39,17 +42,24 @@ public class FormatDesc {
 	static final int ZERO_PAD = 1 << 4;
 	static final int PRECISION = 1 << 5;
 
-	private final int flags;
-	private final int width;
-	private final int precision;
+	private int flags;
+	private int width;
+	private int precision;
 
-	final int conversion;
+	int conversion;
 
-	final LuaString format;
-	final int start;
-	final int length;
+	LuaString format;
+	int start;
+	int length;
+
+	FormatDesc() {
+	}
 
 	FormatDesc(LuaString format, final int start) throws LuaError {
+		reset(format, start);
+	}
+
+	void reset(LuaString format, final int start) throws LuaError {
 		this.format = format;
 		this.start = start;
 
@@ -131,6 +141,13 @@ public class FormatDesc {
 		return (flags & (SPACE | EXPLICIT_PLUS)) == SPACE;
 	}
 
+	/**
+	 * Parse a format specification, assuming it is valid.
+	 *
+	 * @param format The format specification to parse.
+	 * @return The parsed format description.
+	 * @throws IllegalStateException If the format specification is invalid.
+	 */
 	public static FormatDesc ofUnsafe(String format) {
 		try {
 			return new FormatDesc(LuaString.valueOf(format), 0);
@@ -156,6 +173,12 @@ public class FormatDesc {
 		if (leftAdjust()) pad(buf, ' ', nSpaces);
 	}
 
+	/**
+	 * Format an integer according to this specification.
+	 *
+	 * @param buf    The buffer to append to.
+	 * @param number The number to format.
+	 */
 	public void format(Buffer buf, long number) {
 		String digits;
 		boolean hasSign = false;
@@ -236,6 +259,12 @@ public class FormatDesc {
 		if (leftAdjust()) pad(buf, ' ', nSpaces);
 	}
 
+	/**
+	 * Format a floating-point number according to this specification.
+	 *
+	 * @param buf    The buffer to append to.
+	 * @param number The number to format.
+	 */
 	public void format(Buffer buf, double number) {
 		int prec = precision;
 		switch (conversion) {
@@ -245,12 +274,24 @@ public class FormatDesc {
 					case 0 -> 1;
 					default -> prec;
 				};
-				DoubleToStringConverter.toPrecision(number, computedPrecision, doubleOpts(conversion == 'G'), buf);
+				DoubleToStringConverter.toPrecision(
+					number, computedPrecision, symbols(conversion == 'G'),
+					explicitPlus(), space(), alternateForm(), width, zeroPad(), leftAdjust(), buf
+				);
 			}
 			case 'e', 'E' ->
-				DoubleToStringConverter.toExponential(number, prec == -1 ? 6 : prec, doubleOpts(conversion == 'E'), buf);
-			case 'a', 'A' -> DoubleToStringConverter.toHex(number, prec, doubleOpts(conversion == 'A'), buf);
-			case 'f' -> DoubleToStringConverter.toFixed(number, prec == -1 ? 6 : prec, doubleOpts(false), buf);
+				DoubleToStringConverter.toExponential(
+					number, prec == -1 ? 6 : prec, symbols(conversion == 'E'),
+					explicitPlus(), space(), alternateForm(), width, zeroPad(), leftAdjust(), buf
+				);
+			case 'a', 'A' -> DoubleToStringConverter.toHex(
+				number, prec, symbols(conversion == 'A'),
+				explicitPlus(), space(), alternateForm(), width, zeroPad(), leftAdjust(), buf
+			);
+			case 'f' -> DoubleToStringConverter.toFixed(
+				number, prec == -1 ? 6 : prec, symbols(false),
+				explicitPlus(), space(), alternateForm(), width, zeroPad(), leftAdjust(), buf
+			);
 		}
 	}
 
@@ -282,10 +323,7 @@ public class FormatDesc {
 		while (n-- > 0) buf.append(b);
 	}
 
-	private DoubleToStringConverter.FormatOptions doubleOpts(boolean caps) {
-		return new DoubleToStringConverter.FormatOptions(
-			caps ? DoubleToStringConverter.Symbols.UPPER_SYMBOLS : DoubleToStringConverter.Symbols.LOWER_SYMBOLS,
-			explicitPlus(), space(), alternateForm(), width, zeroPad(), leftAdjust()
-		);
+	private static DoubleToStringConverter.Symbols symbols(boolean caps) {
+		return caps ? DoubleToStringConverter.Symbols.UPPER_SYMBOLS : DoubleToStringConverter.Symbols.LOWER_SYMBOLS;
 	}
 }

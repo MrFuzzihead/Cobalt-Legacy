@@ -38,6 +38,12 @@ public final class Bit32Lib {
 	private Bit32Lib() {
 	}
 
+	/**
+	 * Register the bit32 library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		LibFunction.setGlobalLibrary(state, "bit32", RegisteredFunction.bind(new RegisteredFunction[]{
 			RegisteredFunction.ofV("band", Bit32Lib::band),
@@ -97,7 +103,7 @@ public final class Bit32Lib {
 
 		if (field < 0) throw argError(2, "field cannot be negative");
 		if (width <= 0) throw argError(3, "width must be postive");
-		if (field + width > 32) throw new LuaError("trying to access non-existent bits");
+		if ((long) field + width > 32) throw new LuaError("trying to access non-existent bits");
 
 		return bitsToValue((arg1.checkInteger() >>> field) & (-1 >>> (32 - width)));
 	}
@@ -110,7 +116,7 @@ public final class Bit32Lib {
 
 		if (field < 0) throw argError(3, "field cannot be negative");
 		if (width <= 0) throw argError(4, "width must be postive");
-		if (field + width > 32) throw new LuaError("trying to access non-existent bits");
+		if ((long) field + width > 32) throw new LuaError("trying to access non-existent bits");
 
 		int mask = (-1 >>> (32 - width)) << field;
 		n = (n & ~mask) | ((v << field) & mask);
@@ -120,7 +126,12 @@ public final class Bit32Lib {
 	private static LuaValue arshift(LuaState state, LuaValue arg1, LuaValue arg2) throws LuaError {
 		int x = arg1.checkInteger();
 		int disp = arg2.checkInteger();
-		return bitsToValue(disp >= 0 ? x >> disp : x << -disp);
+		if (disp >= 0) {
+			if (disp >= 32) return bitsToValue(x < 0 ? -1 : 0);
+			return bitsToValue(x >> disp);
+		} else {
+			return disp <= -32 ? bitsToValue(0) : bitsToValue(x << -disp);
+		}
 	}
 
 	private static LuaValue lrotate(LuaState state, LuaValue arg1, LuaValue arg2) throws LuaError {

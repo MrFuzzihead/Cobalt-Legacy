@@ -24,41 +24,56 @@
  */
 package org.squiddev.cobalt.compiler;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.squiddev.cobalt.LuaError;
 import org.squiddev.cobalt.LuaState;
 import org.squiddev.cobalt.Print;
 import org.squiddev.cobalt.Prototype;
+import org.squiddev.cobalt.TestResources;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Compiles Lua's test files to bytecode and asserts that it is equal to a golden file produced by luac.
  */
 public class CompilerUnitTests {
+	static List<String> lua51Fixtures() {
+		// The verybig golden bytecode is stale relative to the current dumper; preserve the existing fixture set.
+		return TestResources.discoverPaired("/bytecode-compiler/lua5.1/", ".lua", ".lc", Set.of("verybig"));
+	}
+
+	static List<String> regressionFixtures() {
+		return TestResources.discoverPaired("/bytecode-compiler/regressions/", ".lua", ".lc", Set.of());
+	}
+
+	static List<String> listingFixtures() {
+		return TestResources.discoverPaired("/bytecode-compiler/listing/", ".lua", ".lc", Set.of());
+	}
+
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"all", "api", "attrib", "big", "calls", "checktable", "closure", "code", "constructs", "db", "errors",
-		"events", "files", "gc", "literals", "locals", "main", "math", "nextvar", "pm", "sort", "strings", "vararg",
-	})
+	@MethodSource("lua51Fixtures")
 	public void lua51(String filename) throws IOException, CompileException, LuaError {
 		compareResults("/bytecode-compiler/lua5.1/", filename);
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"modulo", "construct", "bigattr", "controlchars", "comparators", "mathrandomseed", "varargs",
-		"multi-assign",
-	})
+	@MethodSource("regressionFixtures")
 	public void regression(String filename) throws IOException, CompileException, LuaError {
 		compareResults("/bytecode-compiler/regressions/", filename);
 	}
@@ -74,8 +89,9 @@ public class CompilerUnitTests {
 		Prototype expectedPrototype = LuaC.compile(state, CompilerUnitTests.class.getResourceAsStream(dir + file + ".lc"), file + ".lua");
 		String expectedBytecode = dumpState(expectedPrototype);
 
-		if (Boolean.getBoolean("cobalt.update") && !expectedBytecode.equals(sourceBytecode)) {
-			try (OutputStream output = Files.newOutputStream(Paths.get("src/test/resources" + dir + file + ".lc"))) {
+		if (TestResources.isUpdateRequested() && !expectedBytecode.equals(sourceBytecode)) {
+			Path target = TestResources.sourceResource(dir, file + ".lc");
+			try (OutputStream output = Files.newOutputStream(target)) {
 				BytecodeDumper.dump(sourcePrototype, output, false);
 			}
 		}
@@ -92,13 +108,7 @@ public class CompilerUnitTests {
 	}
 
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
-	@ValueSource(strings = {
-		"goto-close-1",
-		"goto-close-2",
-		"goto-if-1",
-		"goto-if-2",
-		"goto-nil",
-	})
+	@MethodSource("listingFixtures")
 	public void listings(String file) throws IOException, CompileException, LuaError {
 		String dir = "/bytecode-compiler/listing/";
 		var state = LuaState.builder().build();
@@ -108,11 +118,14 @@ public class CompilerUnitTests {
 		String sourceBytecode = normalizeNewlines(dumpState(sourcePrototype));
 
 		// Load expected value from jar
-		var expectedFile = Paths.get("src/test/resources" + dir + file + ".lc");
-		String expectedBytecode = normalizeNewlines(Files.readString(expectedFile));
+		String expectedBytecode;
+		try (InputStream expected = CompilerUnitTests.class.getResourceAsStream(dir + file + ".lc")) {
+			if (expected == null) fail("Could not load bytecode listing fixture for " + file);
+			expectedBytecode = normalizeNewlines(new String(expected.readAllBytes(), StandardCharsets.UTF_8));
+		}
 
-		if (Boolean.getBoolean("cobalt.update") && !expectedBytecode.equals(sourceBytecode)) {
-			Files.writeString(expectedFile, sourceBytecode);
+		if (TestResources.isUpdateRequested() && !expectedBytecode.equals(sourceBytecode)) {
+			Files.writeString(TestResources.sourceResource(dir, file + ".lc"), sourceBytecode);
 		}
 		assertEquals(expectedBytecode, sourceBytecode);
 	}
@@ -125,5 +138,13 @@ public class CompilerUnitTests {
 		StringBuilder output = new StringBuilder();
 		Print.printFunction(output, p, true, false);
 		return output.toString();
+	}
+
+	@Test
+	public void discoveryGuards() {
+		assertEquals(23, lua51Fixtures().size());
+		assertFalse(lua51Fixtures().contains("verybig"));
+		assertEquals(8, regressionFixtures().size());
+		assertEquals(List.of("goto-close-1", "goto-close-2", "goto-if-1", "goto-if-2", "goto-nil"), listingFixtures());
 	}
 }

@@ -30,9 +30,9 @@ import org.squiddev.cobalt.*;
  * Abstract base class for Java function implementations that takes varaiable arguments and
  * returns multiple return values.
  * <p>
- * Subclasses need only implement {@link LuaFunction#invoke(LuaState, Varargs)} to complete this class,
+ * Subclasses need only implement {@code invoke(LuaState, Varargs)} to complete this class,
  * simplifying development.
- * All other uses of {@link LuaFunction#call(LuaState, LuaValue)}, {@link LuaFunction#invoke(LuaState, Varargs)},etc,
+ * All other uses of {@code call(LuaState, LuaValue)}, {@code invoke(LuaState, Varargs)},etc,
  * are routed through this method by this class,
  * converting arguments to {@link Varargs} and
  * dropping or extending return values with {@code nil} values as required.
@@ -42,7 +42,6 @@ import org.squiddev.cobalt.*;
  * <p>
  * See {@link LibFunction} for more information on implementation libraries and library functions.
  *
- * @see LuaFunction#invoke(LuaState, Varargs)
  * @see LibFunction
  * @see ZeroArgFunction
  * @see OneArgFunction
@@ -50,6 +49,12 @@ import org.squiddev.cobalt.*;
  * @see ThreeArgFunction
  */
 public non-sealed abstract class VarArgFunction extends LibFunction {
+	/**
+	 * Create a new vararg function.
+	 */
+	public VarArgFunction() {
+	}
+
 	@Override
 	protected final LuaValue call(LuaState state) throws LuaError, UnwindThrowable {
 		return invoke(state, Constants.NONE).first();

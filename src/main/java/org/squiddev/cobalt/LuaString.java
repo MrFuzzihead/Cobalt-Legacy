@@ -76,7 +76,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @see #bytes()
 	 * @see #flatten()
 	 */
-	private Object contents;
+	private volatile Object contents;
 
 	/**
 	 * The offset into the byte array, 0 means start at the first byte
@@ -89,6 +89,8 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	private final int length;
 
 	private int hashCode;
+
+	private static final ThreadLocal<Cache> CACHE = ThreadLocal.withInitial(Cache::new);
 
 	private static class Cache {
 		/**
@@ -110,7 +112,6 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 			return s;
 		}
 
-		public static final Cache instance = new Cache();
 	}
 
 	/**
@@ -137,18 +138,24 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	 * @return {@link LuaString} wrapping the byte buffer
 	 */
 	public static LuaString valueOf(byte[] bytes, int off, int len) {
-		if (bytes.length < RECENT_STRINGS_MAX_LENGTH) {
-			// Short string.  Reuse the backing and check the cache of recent strings before returning.
-			return Cache.instance.get(new LuaString(bytes, off, len));
+		if (len < RECENT_STRINGS_MAX_LENGTH) {
+			if (bytes.length < RECENT_STRINGS_MAX_LENGTH) {
+				// Short string.  Reuse the backing and check the cache of recent strings before returning.
+				return CACHE.get().get(new LuaString(bytes, off, len));
+			}
+
+			// Copy short results into a compact array so caching them does not retain a large backing array.
+			final byte[] b = new byte[len];
+			System.arraycopy(bytes, off, b, 0, len);
+			return CACHE.get().get(new LuaString(b, 0, len));
 		} else if (len >= bytes.length / 2) {
 			// Reuse backing only when more than half the bytes are part of the result.
 			return new LuaString(bytes, off, len);
 		} else {
-			// Short result relative to the source.  Copy only the bytes that are actually to be used.
+			// Long result relative to a much larger source.  Copy only the bytes that are actually to be used.
 			final byte[] b = new byte[len];
 			System.arraycopy(bytes, off, b, 0, len);
-			LuaString string = new LuaString(b, 0, len);
-			return len < RECENT_STRINGS_MAX_LENGTH ? Cache.instance.get(string) : string;
+			return new LuaString(b, 0, len);
 		}
 	}
 
@@ -224,6 +231,11 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		return state.stringMetatable;
 	}
 
+	/**
+	 * Get the length of this string in bytes.
+	 *
+	 * @return The length in bytes.
+	 */
 	public int length() {
 		return length;
 	}
@@ -231,15 +243,19 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	private byte[] bytes() {
 		Object contents = this.contents;
 		if (contents instanceof byte[] bytes) return bytes;
-		return flatten();
+		return flatten(contents);
 	}
 
 	/**
 	 * Flatten a nested list of {@link LuaString}s into a single {@link byte[]}.
+	 * <p>
+	 * The root contents are passed in rather than re-read from the field, as another thread may flatten this string
+	 * between reading the field and entering this method.
 	 *
+	 * @param rootContents The rope contents read from {@link #contents}.
 	 * @return The flattened array.
 	 */
-	private byte[] flatten() {
+	private byte[] flatten(Object rootContents) {
 		byte[] out = new byte[length];
 		int position = 0;
 
@@ -253,7 +269,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		// allocating the stack.
 		rope:
 		{
-			LuaString[] strings = (LuaString[]) contents;
+			LuaString[] strings = (LuaString[]) rootContents;
 			for (int i = 0; i < strings.length; i++) {
 				string = strings[i];
 				Object contents = string.contents;
@@ -269,7 +285,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 				}
 			}
 
-			contents = out;
+			this.contents = out;
 			return out;
 		}
 
@@ -289,7 +305,7 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 			}
 		}
 
-		contents = out;
+		this.contents = out;
 		return out;
 	}
 
@@ -320,6 +336,16 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 		return equals(bytes(), offset, s.bytes(), s.offset, length);
 	}
 
+	/**
+	 * Compare two byte ranges of Lua strings.
+	 *
+	 * @param a       The first string.
+	 * @param aOffset The offset within the first string.
+	 * @param b       The second string.
+	 * @param bOffset The offset within the second string.
+	 * @param length  The number of bytes to compare.
+	 * @return Whether the ranges are equal.
+	 */
 	public static boolean equals(LuaString a, int aOffset, LuaString b, int bOffset, int length) {
 		return equals(a.bytes(), a.offset + aOffset, b.bytes(), b.offset + bOffset, length);
 	}
@@ -345,28 +371,67 @@ public final class LuaString extends LuaValue implements Comparable<LuaString> {
 	// endregion
 
 	// region String operations
+	/**
+	 * Get a substring starting at an index and of a given length.
+	 *
+	 * @param beginIndex The start index.
+	 * @param length     The substring length.
+	 * @return The substring.
+	 */
 	public LuaString substringOfLen(int beginIndex, int length) {
 		return valueOf(bytes(), offset + beginIndex, length);
 	}
 
+	/**
+	 * Get a substring between two indexes.
+	 *
+	 * @param beginIndex The inclusive start index.
+	 * @param endIndex   The exclusive end index.
+	 * @return The substring.
+	 */
 	public LuaString substringOfEnd(int beginIndex, int endIndex) {
 		return valueOf(bytes(), offset + beginIndex, endIndex - beginIndex);
 	}
 
+	/**
+	 * Get a substring from an index to the end of this string.
+	 *
+	 * @param beginIndex The start index.
+	 * @return The substring.
+	 */
 	public LuaString substring(int beginIndex) {
-		return valueOf(bytes(), offset + beginIndex, length - 1);
+		if (beginIndex < 0 || beginIndex > length) throw new IndexOutOfBoundsException();
+		return valueOf(bytes(), offset + beginIndex, length - beginIndex);
 	}
 
+	/**
+	 * Get the byte at an index.
+	 *
+	 * @param index The byte index.
+	 * @return The byte at that index.
+	 */
 	public byte byteAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return bytes()[offset + index];
 	}
 
+	/**
+	 * Get the unsigned value of the byte at an index.
+	 *
+	 * @param index The byte index.
+	 * @return The unsigned byte value.
+	 */
 	public int charAt(int index) {
 		if (index < 0 || index >= length) throw new IndexOutOfBoundsException();
 		return Byte.toUnsignedInt(bytes()[offset + index]);
 	}
 
+	/**
+	 * Check whether this string starts with a byte.
+	 *
+	 * @param character The byte to check.
+	 * @return Whether the first byte matches.
+	 */
 	public boolean startsWith(byte character) {
 		return length != 0 && byteAt(0) == character;
 	}

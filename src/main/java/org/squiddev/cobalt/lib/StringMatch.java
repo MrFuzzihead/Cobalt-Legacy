@@ -13,6 +13,7 @@ import static org.squiddev.cobalt.lib.StringLib.L_ESC;
 class StringMatch {
 	private static final LuaString SPECIALS = valueOf("^$*+?.([%-");
 	private static final int MAX_CAPTURES = 32;
+	private static final int MAX_MATCH_DEPTH = 200;
 
 	private static final int CAP_UNFINISHED = -1;
 	private static final int CAP_POSITION = -2;
@@ -161,8 +162,8 @@ class StringMatch {
 		Buffer lbuf = gsub.buffer;
 		MatchState ms = gsub.ms;
 
-		int soffset = 0;
-		while (gsub.n < max_s) {
+		int soffset = gsub.offset;
+		while (gsub.count != GSubState.EMPTY || gsub.n < max_s) {
 			ms.reset();
 			int res;
 
@@ -172,6 +173,7 @@ class StringMatch {
 
 				if (res != -1) {
 					gsub.n++;
+					gsub.offset = soffset;
 					ms.add_value(state, lbuf, soffset, res, repl);
 				}
 			} else {
@@ -297,6 +299,7 @@ class StringMatch {
 
 		MatchState ms;
 		int count;
+		int offset;
 
 		GSubState(LuaState state, LuaString src, LuaString pattern, LuaValue replace, int maxS) {
 			this.buffer = new Buffer(src.length());
@@ -315,6 +318,7 @@ class StringMatch {
 		final LuaString s;
 		final LuaString p;
 		int level;
+		int matchDepth = MAX_MATCH_DEPTH;
 		int[] cinit;
 		int[] clen;
 
@@ -329,6 +333,7 @@ class StringMatch {
 
 		void reset() {
 			level = 0;
+			matchDepth = MAX_MATCH_DEPTH;
 		}
 
 		private void add_s(Buffer lbuf, LuaString news, int soff, int e) throws LuaError {
@@ -524,6 +529,16 @@ class StringMatch {
 		 * where match ends, otherwise returns -1.
 		 */
 		int match(int soffset, int poffset) throws LuaError {
+			if (matchDepth == 0) throw new LuaError("pattern too complex");
+			matchDepth--;
+			try {
+				return matchImpl(soffset, poffset);
+			} finally {
+				matchDepth++;
+			}
+		}
+
+		private int matchImpl(int soffset, int poffset) throws LuaError {
 			while (true) {
 				if (state.isInterrupted()) state.handleInterruptWithoutYield();
 
@@ -695,6 +710,7 @@ class StringMatch {
 				int e = p.charAt(poff + 1);
 				int cont = 1;
 				while (++soff < s.length()) {
+					if (state.isInterrupted()) state.handleInterruptWithoutYield();
 					if (s.charAt(soff) == e) {
 						if (--cont == 0) return soff + 1;
 					} else if (s.charAt(soff) == b) cont++;

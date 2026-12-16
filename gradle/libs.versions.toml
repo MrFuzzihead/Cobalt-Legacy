@@ -5,7 +5,6 @@ slf4j = "2.0.17"
 checkerFramework = "4.1.0"
 
 kotlin = "2.3.21"
-kotlin-coroutines = "1.10.2"
 
 jmh = "1.37"
 junit = "6.0.3"
@@ -24,8 +23,6 @@ checkerFramework = { module = "org.checkerframework:checker", version.ref = "che
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 
-kotlin-platform = { module = "org.jetbrains.kotlin:kotlin-bom", version.ref = "kotlin" }
-kotlin-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlin-coroutines" }
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
 
 hamcrest = { module = "org.hamcrest:hamcrest", version.ref = "hamcrest" }
@@ -39,7 +36,6 @@ jmh-processor = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.r
 
 [bundles]
 asm = ["asm", "asm-analysis", "asm-commons", "asm-tree", "asm-util"]
-kotlin = ["kotlin-stdlib", "kotlin-coroutines"]
 
 test = ["junit-jupiter-api", "junit-jupiter-params", "hamcrest", "jmh"]
 testRuntime = ["junit-jupiter-engine", "junit-platform-launcher"]

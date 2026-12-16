@@ -24,16 +24,32 @@
  */
 package org.squiddev.cobalt;
 
+/**
+ * A Lua value which wraps an arbitrary Java object.
+ */
 public class LuaUserdata extends LuaValue {
 
+	/** The wrapped Java object. */
 	public final Object instance;
+	/** The userdata's metatable, if any. */
 	public LuaTable metatable;
 
+	/**
+	 * Create a userdata wrapping an object.
+	 *
+	 * @param obj The object to wrap.
+	 */
 	public LuaUserdata(Object obj) {
 		super(Constants.TUSERDATA);
 		instance = obj;
 	}
 
+	/**
+	 * Create a userdata wrapping an object with a metatable.
+	 *
+	 * @param obj       The object to wrap.
+	 * @param metatable The metatable to use.
+	 */
 	public LuaUserdata(Object obj, LuaTable metatable) {
 		super(Constants.TUSERDATA);
 		instance = obj;
@@ -45,10 +61,20 @@ public class LuaUserdata extends LuaValue {
 		return instance.hashCode();
 	}
 
+	/**
+	 * Get the wrapped Java object.
+	 *
+	 * @return The wrapped object.
+	 */
 	public Object userdata() {
 		return instance;
 	}
 
+	/**
+	 * Get the wrapped Java object when used as a Lua value.
+	 *
+	 * @return The wrapped object.
+	 */
 	public Object toUserdata() {
 		return instance;
 	}
@@ -63,6 +89,14 @@ public class LuaUserdata extends LuaValue {
 		this.metatable = metatable;
 	}
 
+	/**
+	 * Compare userdata by identity and underlying Java object equality (plus metatable identity).
+	 * <p>
+	 * This deliberately follows the embedding layer's object equality rather than Lua's reference equality: distinct
+	 * wrappers around equal Java objects with the same metatable compare equal without invoking {@code __eq}.
+	 *
+	 * @see OperationHelper#eq(LuaState, LuaValue, LuaValue)
+	 */
 	@Override
 	public boolean equals(Object val) {
 		return this == val || (val instanceof LuaUserdata other && metatable == other.metatable && instance.equals(other.instance));

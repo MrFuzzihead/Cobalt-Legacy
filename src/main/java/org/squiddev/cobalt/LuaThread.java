@@ -44,6 +44,9 @@ import static org.squiddev.cobalt.debug.DebugFrame.FLAG_YPCALL;
  * @see CoroutineLib
  */
 public final class LuaThread extends LuaValue {
+	/**
+	 * The lifecycle status of a coroutine thread.
+	 */
 	public enum Status {
 		/**
 		 * A coroutine which has been run at all.
@@ -78,10 +81,20 @@ public final class LuaThread extends LuaValue {
 			nameValue = ValueFactory.valueOf(name);
 		}
 
+		/**
+		 * Get the Lua display name of this status.
+		 *
+		 * @return The display name.
+		 */
 		public String getDisplayName() {
 			return name;
 		}
 
+		/**
+		 * Get the Lua display name of this status as a value.
+		 *
+		 * @return The display name value.
+		 */
 		public LuaValue getDisplayNameValue() {
 			return nameValue;
 		}
@@ -170,6 +183,11 @@ public final class LuaThread extends LuaValue {
 		return state.threadMetatable;
 	}
 
+	/**
+	 * Get the current status of this thread.
+	 *
+	 * @return The thread status.
+	 */
 	public Status getStatus() {
 		return status;
 	}
@@ -183,6 +201,11 @@ public final class LuaThread extends LuaValue {
 		return luaState.getMainThread() == this;
 	}
 
+	/**
+	 * Check whether this thread has not finished executing.
+	 *
+	 * @return Whether this thread is alive.
+	 */
 	public boolean isAlive() {
 		return status != Status.DEAD;
 	}
@@ -238,6 +261,7 @@ public final class LuaThread extends LuaValue {
 	 *
 	 * @param state The current lua state
 	 * @param args  The arguments to send as return values to {@link #resume(LuaState, LuaThread, Varargs)}
+	 * @param <T>   The expected return type of the calling function.
 	 * @return Will never return.
 	 * @throws LuaError        If attempting to yield the main thread.
 	 * @throws UnwindThrowable If we can yield this stack with an exception.
@@ -260,6 +284,7 @@ public final class LuaThread extends LuaValue {
 	 * @param state  The current lua state
 	 * @param thread The thread to resume
 	 * @param args   The arguments to resume with
+	 * @param <T>    The expected return type of the calling function.
 	 * @return Will never return.
 	 * @throws LuaError        If this coroutine cannot resume another.
 	 * @throws UnwindThrowable If we can yield this stack with an exception
@@ -277,10 +302,27 @@ public final class LuaThread extends LuaValue {
 		throw UnwindThrowable.resume(thread, args);
 	}
 
+	/**
+	 * Run a function on the main thread.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function to run.
+	 * @return The function's results.
+	 * @throws LuaError On a runtime error.
+	 */
 	public static Varargs runMain(LuaState state, LuaFunction function) throws LuaError {
 		return run(state, state.getMainThread(), function, Constants.NONE);
 	}
 
+	/**
+	 * Run a function on the main thread with arguments.
+	 *
+	 * @param state    The current Lua state.
+	 * @param function The function to run.
+	 * @param args     The arguments to pass.
+	 * @return The function's results.
+	 * @throws LuaError On a runtime error.
+	 */
 	public static Varargs runMain(LuaState state, LuaFunction function, Varargs args) throws LuaError {
 		return run(state, state.getMainThread(), function, args);
 	}

@@ -125,7 +125,7 @@ public class UnaryBinaryOperatorsTest {
 
 	@Test
 	public void testEqualsInt() {
-		LuaValue ia = LuaInteger.valueOf(345), ib = LuaInteger.valueOf(345), ic = LuaInteger.valueOf(-345);
+		LuaValue ia = LuaInteger.valueOf(2345), ib = LuaInteger.valueOf(2345), ic = LuaInteger.valueOf(-2345);
 		LuaString sa = LuaString.valueOf("345"), sb = LuaString.valueOf("345"), sc = LuaString.valueOf("-345");
 
 		// objects should be different

@@ -28,9 +28,13 @@ package org.squiddev.cobalt;
  * A metamethod whose absence will be cached.
  */
 public enum CachedMetamethod {
+	/** The {@code __index} metamethod. */
 	INDEX(Constants.INDEX),
+	/** The {@code __newindex} metamethod. */
 	NEWINDEX(Constants.NEWINDEX),
+	/** The {@code __len} metamethod. */
 	LEN(Constants.LEN),
+	/** The {@code __eq} metamethod. */
 	EQ(Constants.EQ);
 
 	private final LuaString key;
@@ -39,6 +43,11 @@ public enum CachedMetamethod {
 		this.key = key;
 	}
 
+	/**
+	 * Get the name of this metamethod.
+	 *
+	 * @return The metamethod name.
+	 */
 	public LuaString getKey() {
 		return key;
 	}

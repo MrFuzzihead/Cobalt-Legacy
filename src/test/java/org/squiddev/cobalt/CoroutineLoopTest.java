@@ -36,14 +36,15 @@ public class CoroutineLoopTest {
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
 	@ValueSource(strings = {"nested", "top"})
 	public void run(String name) throws IOException, CompileException, LuaError, InterruptedException {
-		ScriptHelper helpers = new ScriptHelper("/coroutine/loop-");
-		helpers.setup();
+		try (ScriptHelper helpers = new ScriptHelper("/coroutine/loop-")) {
+			helpers.setup();
 
-		LuaThread thread = new LuaThread(helpers.state, helpers.loadScript(name));
+			LuaThread thread = new LuaThread(helpers.state, helpers.loadScript(name));
 
-		int i = 0;
-		while (thread.isAlive()) {
-			LuaThread.run(thread, ValueFactory.valueOf("Resume " + i++));
+			int i = 0;
+			while (thread.isAlive()) {
+				LuaThread.run(thread, ValueFactory.valueOf("Resume " + i++));
+			}
 		}
 	}
 }

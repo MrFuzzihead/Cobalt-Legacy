@@ -82,6 +82,7 @@ public final class DebugHelpers {
 	 * @param sb     The builder to append to
 	 * @param thread LuaThread to provide stack trace for
 	 * @param level  0-based level to start reporting on
+	 * @return The builder, for chaining.
 	 */
 	public static Buffer traceback(Buffer sb, LuaThread thread, int level) {
 		sb.append("stack traceback:");
@@ -140,6 +141,13 @@ public final class DebugHelpers {
 		return fileLine(thread, 0);
 	}
 
+	/**
+	 * Get file and line for the closure at a given stack level.
+	 *
+	 * @param thread The current thread
+	 * @param level  The 0-based stack level
+	 * @return String identifying the file and line, or {@code null} if unavailable.
+	 */
 	public static @Nullable String fileLine(LuaThread thread, int level) {
 		DebugState ds = thread.getDebugState();
 		DebugFrame di = ds.getFrame(level);
@@ -150,6 +158,13 @@ public final class DebugHelpers {
 		return new ObjectName(valueOf("__" + name), METAMETHOD);
 	}
 
+	/**
+	 * Get the name of the function currently being called by a frame.
+	 *
+	 * @param di       The frame to inspect.
+	 * @param stackpos The stack position of the call.
+	 * @return The function name, or {@code null} if unknown.
+	 */
 	public static @Nullable ObjectName getFuncName(DebugFrame di, int stackpos) {
 		if (di.closure == null) return null;
 		if ((di.flags & FLAG_ANY_HOOK) != 0) return new ObjectName(QUESTION, HOOK);
@@ -177,7 +192,13 @@ public final class DebugHelpers {
 		};
 	}
 
-	// return StrValue[] { name, namewhat } if found, null if not
+	/**
+	 * Get the name and kind of an object on the stack.
+	 *
+	 * @param di       The frame to inspect.
+	 * @param stackpos The stack position of the object.
+	 * @return The object name, or {@code null} if not found.
+	 */
 	public static @Nullable ObjectName getObjectName(DebugFrame di, int stackpos) {
 		if (di.closure == null) return null;
 		if ((di.flags & FLAG_ANY_HOOK) != 0) return new ObjectName(QUESTION, HOOK);

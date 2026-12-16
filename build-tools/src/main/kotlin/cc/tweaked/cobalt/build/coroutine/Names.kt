@@ -2,6 +2,9 @@ package cc.tweaked.cobalt.build.coroutine
 
 import org.objectweb.asm.*
 
+// These internal class names and the hardcoded method descriptors in DefinitionData.kt are instrumentation contracts
+// tied to the Java source. Keep them in sync when renaming runtime classes or changing method descriptors.
+
 /** A descriptor of a class's method or field. */
 data class Desc(val owner: String, val name: String, val descriptor: String)
 

@@ -24,6 +24,7 @@ public final class GlobalRegistry {
 	 *
 	 * @param name The name of the registry table.
 	 * @return The subentry.
+	 * @throws LuaError If creating the subtable fails.
 	 */
 	public LuaTable getSubTable(LuaString name) throws LuaError {
 		LuaValue value = table.rawget(name);

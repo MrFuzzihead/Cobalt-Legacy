@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt.debug;
 
+import cc.tweaked.cobalt.internal.StackPool;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.function.Dispatch;
 
@@ -98,6 +99,9 @@ public final class DebugState {
 	 */
 	private int hookMask;
 
+	/**
+	 * Whether a debug hook is currently executing.
+	 */
 	public boolean inhook;
 
 	/**
@@ -110,10 +114,21 @@ public final class DebugState {
 	 */
 	public int hookPendingCount;
 
+	/**
+	 * Create a debug state associated with a Lua state.
+	 *
+	 * @param state The owning Lua state.
+	 */
 	public DebugState(LuaState state) {
 		this.state = state;
 	}
 
+	/**
+	 * Get the debug state for a Lua state's current thread.
+	 *
+	 * @param state The Lua state.
+	 * @return The current thread's debug state.
+	 */
 	public static DebugState get(LuaState state) {
 		return state.getCurrentThread().getDebugState();
 	}
@@ -157,7 +172,7 @@ public final class DebugState {
 	private static DebugFrame[] growStackOrOverflow(DebugFrame[] frames, int top) throws LuaError {
 		if (top >= MAX_SIZE) throw new LuaError("stack overflow");
 		int length = frames.length;
-		return growStack(frames, length == 0 ? DEFAULT_SIZE : Math.min(MAX_SIZE, length + (length / 2)));
+		return growStack(frames, length == 0 ? DEFAULT_SIZE : Math.min(MAX_SIZE, length + Math.max(1, length / 2)));
 	}
 
 	/**
@@ -192,20 +207,25 @@ public final class DebugState {
 
 		int max = Math.min(Math.max(DEFAULT_SIZE, top) * 3, MAX_SIZE);
 		// If thread is currently not handling a stack overflow and its size is larger than maximum "reasonable" size,
-		// shrink it.
+		// shrink it, keeping the active frame at top and enough room for subsequent pushes.
 		if (top < MAX_SIZE && stack.length > max) {
-			this.stack = Arrays.copyOf(stack, Math.min(top * 2, MAX_SIZE));
+			this.stack = Arrays.copyOf(stack, Math.min(Math.max(DEFAULT_SIZE, Math.max(top + 1, top * 2)), MAX_SIZE));
 		}
 	}
 
 	/**
-	 * Pop a debug info off the stack
+	 * Pop a debug info off the stack.
+	 * <p>
+	 * This clears the frame and releases its Lua stack to the internal stack pool. Callers must close any open
+	 * upvalues on the frame before popping it; the array contents are cleared to {@code nil} and may be reused.
 	 */
 	public void popInfo() {
 		DebugFrame frame = stack[top--];
 		if ((frame.flags & FLAG_JAVA_STACK) != 0) javaCount--;
 		assert javaCount >= 0;
+		LuaValue[] values = frame.stack;
 		frame.clear();
+		StackPool.release(values);
 	}
 
 	/**
@@ -252,6 +272,13 @@ public final class DebugState {
 		return level >= 0 && level <= top ? stack[top - level] : null;
 	}
 
+	/**
+	 * Called after entering a function.
+	 *
+	 * @param frame The current call stack frame.
+	 * @throws LuaError        On a runtime error within the hook.
+	 * @throws UnwindThrowable If the hook transfers control to another coroutine.
+	 */
 	public void onCall(DebugFrame frame) throws UnwindThrowable, LuaError {
 		if ((hookMask & HOOK_CALL) == 0 || inhook) return;
 
@@ -291,7 +318,8 @@ public final class DebugState {
 	/**
 	 * Called by Closures and recurring Java functions on return
 	 *
-	 * @param frame The current callstack frame.
+	 * @param frame  The current call stack frame.
+	 * @param result The values being returned from the function.
 	 * @throws LuaError        On a runtime error within the hook.
 	 * @throws UnwindThrowable If the hook transfers control to another coroutine.
 	 */
@@ -398,27 +426,50 @@ public final class DebugState {
 	}
 
 	/**
-	 * The hook function to call
+	 * Get the hook function to call.
+	 *
+	 * @return The current debug hook, or {@code null} if none is set.
 	 */
 	public DebugHook getHook() {
 		return hook;
 	}
 
 	/**
-	 * Which item hooks should be called on
+	 * Check whether call hooks are enabled.
+	 *
+	 * @return Whether call hooks should be called.
 	 */
 	public boolean hasCallHook() {
 		return (hookMask & HOOK_CALL) != 0;
 	}
 
+	/**
+	 * Check whether line hooks are enabled.
+	 *
+	 * @return Whether line hooks should be called.
+	 */
 	public boolean hasLineHook() {
 		return (hookMask & HOOK_LINE) != 0;
 	}
 
+	/**
+	 * Check whether return hooks are enabled.
+	 *
+	 * @return Whether return hooks should be called.
+	 */
 	public boolean hasReturnHook() {
 		return (hookMask & HOOK_RETURN) != 0;
 	}
 
+	/**
+	 * Resume a suspended frame.
+	 *
+	 * @param frame The frame to resume.
+	 * @param args  The arguments supplied when resuming.
+	 * @return The result of the resumed function.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields again.
+	 */
 	@SuppressWarnings("unchecked")
 	public Varargs resume(DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
 		int flags = frame.flags;
@@ -455,6 +506,15 @@ public final class DebugState {
 		}
 	}
 
+	/**
+	 * Resume a suspended frame with an error.
+	 *
+	 * @param frame The frame to resume.
+	 * @param error The error to propagate into the frame.
+	 * @return The result of the resumed function.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields again.
+	 */
 	@SuppressWarnings("unchecked")
 	public Varargs resumeError(DebugFrame frame, LuaError error) throws LuaError, UnwindThrowable {
 		if ((frame.flags & FLAG_ANY_HOOK) != 0) throw error;

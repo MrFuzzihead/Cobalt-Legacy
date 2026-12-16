@@ -8,6 +8,9 @@ import org.squiddev.cobalt.Varargs;
  * A basic byte-by-byte input stream, which can yield when reading.
  */
 public abstract class InputReader {
+	/**
+	 * Create a new input reader.
+	 */
 	protected InputReader() {
 	}
 

@@ -39,21 +39,26 @@ assert(io.output():seek("set") == 0)
 
 assert(io.write('"�lo"', "{a}\n", "second line\n", "third line \n"))
 assert(io.write('�fourth_line'))
+assert(io.close()) -- close output before switching back to stdout
 io.output(io.stdout)
-collectgarbage() -- file should be closed by GC
+collectgarbage()
 assert(io.input() == io.stdin and rawequal(io.output(), io.stdout))
 print('+')
 
--- test GC for files
+-- test repeated file handling and GC
 collectgarbage()
 for i = 1, 120 do
 	for i = 1, 5 do
 		io.input(file)
-		assert(io.open(file, 'r'))
-		io.lines(file)
+		local opened = assert(io.open(file, 'r'))
+		local iterator = io.lines(file)
+		assert(io.close(io.input()))
+		assert(opened:close())
+		while iterator() do end
 	end
 	collectgarbage()
 end
+io.input(io.stdin)
 
 assert(os.rename(file, otherfile))
 assert(os.rename(file, otherfile) == nil)
@@ -83,8 +88,11 @@ assert(not pcall(io.close, f)) -- error trying to close again
 assert(tostring(f) == "file (closed)", tostring(f))
 assert(io.type(f) == "closed file")
 io.input(file)
-f = io.open(otherfile):lines()
+local otherHandle = assert(io.open(otherfile))
+f = otherHandle:lines()
 for l in io.lines() do assert(l == f()) end
+assert(io.close(io.input()))
+assert(otherHandle:close())
 assert(os.remove(otherfile))
 
 --[[

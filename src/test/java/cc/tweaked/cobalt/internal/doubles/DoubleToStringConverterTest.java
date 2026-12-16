@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.squiddev.cobalt.Buffer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class DoubleToStringConverterTest {
 	private static final Symbols SYMBOLS = new Symbols("Infinity", "NaN", 'e', 'x', 'p', 'a');
@@ -161,6 +162,51 @@ class DoubleToStringConverterTest {
 		testHex("0x1.8ae147ae147aep+3", 12.34, -1, DEFAULT);
 		testHex("0x2p+3", 12.34, 0, DEFAULT);
 		testHex("0x1.0ap+1", 0x1.0ap+1, -1, DEFAULT);
+	}
+
+	@Test
+	void negativeZeroSpecialsAndExtremes() {
+		testFixed("-0.000000", -0.0, 6);
+		testExp("-0.000000e+00", -0.0, 6);
+		testPrec("-0", -0.0, 6);
+		testHex("-0x0p+0", -0.0, -1, DEFAULT);
+
+		testPrec("NaN", Double.NaN, 6);
+		testPrec("Infinity", Double.POSITIVE_INFINITY, 6);
+		testPrec("-Infinity", Double.NEGATIVE_INFINITY, 6);
+		testExp("4.940656e-324", Double.MIN_VALUE, 6);
+		testExp("1.797693e+308", Double.MAX_VALUE, 6);
+		testFixed("0.000000", Double.MIN_VALUE, 6);
+		testPrec("2.2250738585072014e-308", Double.MIN_NORMAL, 17);
+	}
+
+	@Test
+	void exceptionRecoveryKeepsScratchUsable() {
+		final Buffer invalidBuffer = new Buffer();
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toPrecision(1.0, 0, DEFAULT, invalidBuffer));
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toPrecision(1.0, 121, DEFAULT, invalidBuffer));
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toExponential(1.0, -1, DEFAULT, invalidBuffer));
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toExponential(1.0, 121, DEFAULT, invalidBuffer));
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toFixed(1.0, 101, DEFAULT, invalidBuffer));
+		assertThrows(IllegalArgumentException.class,
+			() -> DoubleToStringConverter.toFixed(Double.MAX_VALUE, 2, DEFAULT, invalidBuffer));
+
+		Buffer result = new Buffer();
+		DoubleToStringConverter.toPrecision(3.1415, 4, DEFAULT, result);
+		assertEquals("3.142", result.toString());
+
+		byte[] bytes = new byte[64];
+		int length = DoubleToStringConverter.toPrecisionBytes(3.1415, 4, DEFAULT, bytes);
+		assertEquals("3.142", new String(bytes, 0, length, java.nio.charset.StandardCharsets.ISO_8859_1));
+
+		Buffer fixed = new Buffer();
+		DoubleToStringConverter.toFixed(12.3, 2, DEFAULT, fixed);
+		assertEquals("12.30", fixed.toString());
 	}
 
 	private void testPrec(String expected, double val, int requestedDigits, FormatOptions fo) {

@@ -59,6 +59,11 @@ public final class BaseLib {
 	private BaseLib() {
 	}
 
+	/**
+	 * Register the base library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 */
 	public static void add(LuaState state) {
 		var env = state.globals();
 		var self = new BaseLib();
@@ -341,6 +346,7 @@ public final class BaseLib {
 		}
 
 		@Override
+		@SuppressWarnings("unchecked")
 		public Varargs resume(LuaState state, Object funcState, Varargs value) throws UnwindThrowable, LuaError {
 			if (funcState instanceof ProtectedCall call) {
 				return call.resume(state, value).asResultOrFailure();

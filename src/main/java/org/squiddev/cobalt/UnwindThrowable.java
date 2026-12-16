@@ -36,9 +36,13 @@ public final class UnwindThrowable extends Throwable {
 
 	private static final UnwindThrowable suspendCache = new UnwindThrowable(Constants.NONE, null, true, true);
 
+	/** The arguments associated with this unwind. */
 	private final Varargs args;
+	/** The thread to resume, or {@code null}. */
 	private final LuaThread thread;
+	/** Whether this unwind is a suspend. */
 	private final boolean suspend;
+	/** Whether this unwind is a yield. */
 	private final boolean yield;
 
 	private UnwindThrowable(Varargs args, LuaThread thread, boolean suspend, boolean yield) {

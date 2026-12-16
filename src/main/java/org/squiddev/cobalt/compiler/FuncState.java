@@ -445,8 +445,10 @@ final class FuncState {
 	int numberK(LuaNumber r) {
 		if (r instanceof LuaDouble) {
 			double d = r.toDouble();
-			int i = (int) d;
-			if (d == (double) i) r = LuaInteger.valueOf(i);
+			if (d != 0.0 || Double.doubleToRawLongBits(d) == 0) {
+				int i = (int) d;
+				if (d == (double) i) r = LuaInteger.valueOf(i);
+			}
 		}
 
 		return addConstant(r);
@@ -803,6 +805,7 @@ final class FuncState {
 			case OP_SUB -> r = v1 - v2;
 			case OP_MUL -> r = v1 * v2;
 			case OP_DIV -> {
+				// PUC Lua 5.2's constfolding deliberately does not fold division by zero.
 				if (v2 == 0) return false;
 				r = v1 / v2;
 			}

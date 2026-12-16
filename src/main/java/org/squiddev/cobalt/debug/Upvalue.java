@@ -52,6 +52,11 @@ public final class Upvalue {
 		this.previous = previous;
 	}
 
+	/**
+	 * Create a closed upvalue holding a value.
+	 *
+	 * @param value The initial value.
+	 */
 	public Upvalue(LuaValue value) {
 		this(new LuaValue[]{value}, 0, null);
 	}

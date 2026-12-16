@@ -49,7 +49,7 @@ public final class ErrorFactory {
 	 *     <li>{@code luaL_typeerror} from lauxlib.c uses {@code __name} for all types.</li>
 	 * </ul>
 	 * <p>
-	 * We opt for the former behaviour, as it's easier to do without access to the current {@link LuaState}.
+	 * We opt for the former behavior, as it's easier to do without access to the current {@link LuaState}.
 	 *
 	 * @param value The value to get the type of
 	 * @return The resulting type.
@@ -108,6 +108,15 @@ public final class ErrorFactory {
 		);
 	}
 
+	/**
+	 * Throw a {@link LuaError} indicating an invalid operand was supplied to an operation.
+	 *
+	 * @param state   The current state.
+	 * @param operand The operand which caused the error.
+	 * @param verb    The operation being performed.
+	 * @param stack   The stack slot of the operand, or a negative value if it is unknown.
+	 * @return The created LuaError.
+	 */
 	public static LuaError operandError(LuaState state, LuaValue operand, String verb, int stack) {
 		ObjectName kind = null;
 		if (stack >= 0) {

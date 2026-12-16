@@ -65,14 +65,14 @@ a.a=bbb a.b=nil b.a=nil b.b=nil
 a.a=bbb a.b=ccc b.a=nil b.b=nil
 a.a=bbb a.b=nil b.a=nil b.b=nil
 get=true,true,nil
-set=true,false,nil
+set=true,true,nil
 get=true,true,nil
 get=true,true,nil
-set=true,false,nil
+set=true,true,nil
 get=true,true,nil
 true	nil
-true	true
-true	true
+true	1
+true	1
 ----- debug.getinfo
 6
 ---

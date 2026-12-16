@@ -28,11 +28,32 @@ import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.debug.DebugFrame;
 import org.squiddev.cobalt.debug.DebugState;
 
+/**
+ * A vararg function which can yield and be resumed.
+ *
+ * @param <T> The type of the suspended state.
+ */
 public abstract class ResumableVarArgFunction<T> extends VarArgFunction implements Resumable<T> {
+	/**
+	 * Create a new resumable vararg function.
+	 */
+	public ResumableVarArgFunction() {
+	}
+
 	@Override
 	protected final Varargs invoke(LuaState state, Varargs args) throws LuaError, UnwindThrowable {
 		return invoke(state, DebugState.get(state).getStackUnsafe(), args);
 	}
 
+	/**
+	 * Invoke this function with access to the current debug frame.
+	 *
+	 * @param state The current Lua state.
+	 * @param di    The current debug frame.
+	 * @param args  The arguments.
+	 * @return The results.
+	 * @throws LuaError        On a runtime error.
+	 * @throws UnwindThrowable If the function yields.
+	 */
 	protected abstract Varargs invoke(LuaState state, DebugFrame di, Varargs args) throws LuaError, UnwindThrowable;
 }

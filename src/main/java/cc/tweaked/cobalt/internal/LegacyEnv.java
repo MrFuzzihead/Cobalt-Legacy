@@ -27,15 +27,33 @@ public final class LegacyEnv {
 		return -1;
 	}
 
+	/**
+	 * Get the environment of a closure.
+	 *
+	 * @param closure The closure to inspect.
+	 * @return The environment table, or {@code null} if the closure has no table environment.
+	 */
 	public static @Nullable LuaTable getEnv(LuaClosure closure) {
 		int index = findEnv(closure.getPrototype());
 		return index >= 0 && closure.getUpvalue(index).getValue() instanceof LuaTable t ? t : null;
 	}
 
+	/**
+	 * Get the environment of a value.
+	 *
+	 * @param value The value to inspect.
+	 * @return The environment table, or {@code null} if no environment is available.
+	 */
 	public static @Nullable LuaTable getEnv(LuaValue value) {
 		return value instanceof LuaClosure c ? getEnv(c) : null;
 	}
 
+	/**
+	 * Set the environment of a closure.
+	 *
+	 * @param closure The closure to update.
+	 * @param env     The new environment table.
+	 */
 	public static void setEnv(LuaClosure closure, LuaTable env) {
 		int index = findEnv(closure.getPrototype());
 		if (index >= 0) {
@@ -44,12 +62,19 @@ public final class LegacyEnv {
 		}
 	}
 
+	/**
+	 * Set the environment of a value if it is a closure.
+	 *
+	 * @param value The value to update.
+	 * @param env   The new environment table.
+	 * @return Whether the value was a closure.
+	 */
 	public static boolean setEnv(LuaValue value, LuaTable env) {
 		if (!(value instanceof LuaClosure c)) return false;
 
 		setEnv(c, env);
 		// We always return true on Lua closures, even if technically this won't do anything, as it ensures somewhat
-		// consistent behaviour.
+		// consistent behavior.
 		return true;
 	}
 }

@@ -112,6 +112,7 @@ public final class Buffer {
 	 * @param b      The bytes to append
 	 * @param start  The start index
 	 * @param length The number of values to append
+	 * @return {@code this}, for chaining.
 	 */
 	public Buffer append(byte[] b, int start, int length) {
 		ensure(length);
@@ -162,11 +163,13 @@ public final class Buffer {
 	/**
 	 * Append a {@link LuaString} to the buffer.
 	 *
-	 * @param str The string to append
+	 * @param str       The string to append
+	 * @param start     The start index within the source string
+	 * @param srcLength The number of bytes to copy
 	 * @return {@code this}, for chaining.
 	 */
 	public Buffer append(LuaString str, int start, int srcLength) {
-		ensure(length);
+		ensure(srcLength);
 		length = str.copyTo(start, bytes, length, srcLength);
 		return this;
 	}

@@ -24,81 +24,81 @@
  */
 package org.squiddev.cobalt;
 
+import org.squiddev.cobalt.compiler.CompileException;
 import org.squiddev.cobalt.compiler.LoadState;
+import org.squiddev.cobalt.function.Dispatch;
 import org.squiddev.cobalt.function.LuaClosure;
 import org.squiddev.cobalt.function.LuaFunction;
-import org.squiddev.cobalt.lib.CoreLibraries;
+
+import java.io.InputStream;
 
 import static org.squiddev.cobalt.Constants.*;
 
 /**
- * Base class for all concrete lua type values.
+ * Base class for all concrete Lua type values.
  * <p>
- * Establishes base implementations for all the operations on lua types.
- * This allows Java clients to deal essentially with one type for all Java values, namely {@link LuaValue}.
+ * Establishes base implementations for all the operations on Lua types. This allows Java clients to deal essentially
+ * with one type for all Java values, namely {@link LuaValue}.
  * <p>
- * Constructors are provided as static methods for common Java types, such as
- * {@link ValueFactory#valueOf(int)} or {@link ValueFactory#valueOf(String)}
- * to allow for instance pooling.
+ * Values are created through the static factory methods on {@link ValueFactory}, such as
+ * {@link ValueFactory#valueOf(int)}, {@link ValueFactory#valueOf(String)}, {@link ValueFactory#tableOf()}, and
+ * {@link ValueFactory#varargsOf(LuaValue[])}. Constants are defined for the Lua values {@link Constants#NIL},
+ * {@link Constants#TRUE}, and {@link Constants#FALSE}; {@link Constants#NONE} is a {@link Varargs} list with no
+ * values.
  * <p>
- * Constants are defined for the lua values
- * {@link Constants#NIL}, {@link Constants#TRUE}, and {@link Constants#FALSE}.
- * A constant {@link Constants#NONE} is defined which is a {@link Varargs} list having no values.
+ * Type checks and coercions are performed with methods such as {@link #isNil()}, {@link #checkInteger()},
+ * {@link #checkDouble()}, and {@link #checkString()}. Operations that may invoke Lua metamethods are provided by
+ * {@link OperationHelper} and require the current {@link LuaState}; raw table access uses
+ * {@link LuaTable#rawget(LuaValue)} and {@link LuaTable#rawset(LuaValue, LuaValue)}.
+ * <pre>{@code
+ * LuaTable table = new LuaTable();
+ * table.rawset("answer", ValueFactory.valueOf(42));
+ * LuaValue value = table.rawget("answer");
+ * if (!value.isNil()) {
+ *     try {
+ *         int answer = value.checkInteger();
+ *     } catch (LuaError e) {
+ *         // handle type error
+ *     }
+ * }
+ * }</pre>
  * <p>
- * Operations are performed on values directly via their Java methods.
- * For example, the following code divides two numbers:
- * <pre> {@code
- * LuaValue a = LuaValue.valueOf( 5 );
- * LuaValue b = LuaValue.valueOf( 4 );
- * LuaValue c = a.div(b);
- * } </pre>
- * Note that in this example, c will be a {@link LuaDouble}, but would be a {@link LuaInteger}
- * if the value of a were changed to 8, say.
- * In general the value of c in practice will vary depending on both the types and values of a and b
- * as well as any metatable/metatag processing that occurs.
+ * Function calls go through {@link Dispatch}. Use {@link Dispatch#call(LuaState, LuaValue, LuaValue)} when only the
+ * first result is needed, and {@link Dispatch#invoke(LuaState, LuaValue, Varargs)} to retain all results:
+ * <pre>{@code
+ * LuaValue math = OperationHelper.getTable(state, state.globals(), ValueFactory.valueOf("math"));
+ * LuaValue modf = OperationHelper.getTable(state, math, ValueFactory.valueOf("modf"));
+ * Varargs result = Dispatch.invoke(state, modf, ValueFactory.valueOf(3.5));
+ * LuaValue integerPart = result.arg(1);
+ * LuaValue fractionalPart = result.arg(2);
+ * }</pre>
  * <p>
- * Field access and function calls are similar, with common overloads to simplify Java usage:
- * <pre> {@code
- * LuaValue globals = JsePlatform.standardGlobals();
- * LuaValue sqrt = globals.get("math").get("sqrt");
- * LuaValue print = globals.get("print");
- * LuaValue d = sqrt.call( a );
- * print.call( LuaValue.valueOf("sqrt(5):"), a );
- * } </pre>
+ * To load and run a script, use {@link LoadState#load(LuaState, InputStream, String, LuaValue)} and
+ * {@link LuaThread#runMain(LuaState, LuaFunction)}:
+ * <pre>{@code
+ * LuaClosure chunk = LoadState.load(state, in, "main.lua", state.globals());
+ * Varargs result = LuaThread.runMain(state, chunk);
+ * }</pre>
  * <p>
- * To supply variable arguments or get multiple return values, use
- * {@link LuaFunction#invoke(LuaState, Varargs)}
- * <pre> {@code
- * LuaValue modf = globals.get("math").get("modf");
- * Varargs r = modf.invoke( d );
- * print.call( r.arg(1), r.arg(2) );
- * } </pre>
- * <p>
- * To load and run a script, {@link LoadState} is used:
- * <pre> {@code
- * LoadState.load(new FileInputStream("main.lua"), "main.lua", globals ).call();
- * } </pre>
- * <p>
- * although {@code require} could also be used:
- * <pre> {@code
- * globals.get("require").call(LuaValue.valueOf("main"));
- * } </pre>
- * For this to work the file must be in the current directory, or in the class path,
- * depending on the platform.
- * See {@link CoreLibraries} for details.
- * <p>
- * In general a {@link LuaError} may be thrown on any operation when the
- * types supplied to any operation are illegal from a lua perspective.
- * Examples could be attempting to concatenate a NIL value, or attempting arithmetic
- * on values that are not number.
+ * In general a checked {@link LuaError} may be thrown on any operation when the types supplied are illegal from a
+ * Lua perspective, such as concatenating a NIL value or performing arithmetic on non-numbers. Loading also throws
+ * {@link CompileException}, and {@link Dispatch} methods may throw {@link UnwindThrowable} when the VM yields or
+ * suspends.
  *
- * @see CoreLibraries
+ * @see ValueFactory
+ * @see OperationHelper
+ * @see Dispatch
  * @see LoadState
  * @see Varargs
  */
 public abstract class LuaValue extends Varargs {
 	private final int type;
 
+	/**
+	 * Create a Lua value of the given type.
+	 *
+	 * @param type The type tag.
+	 */
 	protected LuaValue(int type) {
 		this.type = type;
 	}

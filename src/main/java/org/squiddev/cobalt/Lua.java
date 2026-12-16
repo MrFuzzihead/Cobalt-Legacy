@@ -54,70 +54,135 @@ public final class Lua {
 	unsigned argument.
 	===========================================================================*/
 
-	// basic instruction format
+	/** Instruction format with A, B, and C operands. */
 	public static final int iABC = 0;
+	/** Instruction format with A and Bx operands. */
 	public static final int iABx = 1;
+	/** Instruction format with A and signed Bx operands. */
 	public static final int iAsBx = 2;
+	/** Instruction format with only an Ax operand. */
 	public static final int iAx = 3;
 
-	// Size and position of opcode arguments.
+	/** Number of bits used for the C operand. */
 	public static final int SIZE_C = 9;
+	/** Number of bits used for the B operand. */
 	public static final int SIZE_B = 9;
+	/** Number of bits used for the Bx operand. */
 	public static final int SIZE_Bx = SIZE_C + SIZE_B;
+	/** Number of bits used for the A operand. */
 	public static final int SIZE_A = 8;
+	/** Number of bits used for the Ax operand. */
 	public static final int SIZE_Ax = SIZE_A + SIZE_B + SIZE_C;
-
+	/** Number of bits used for the opcode. */
 	public static final int SIZE_OP = 6;
 
+	/** Bit position of the opcode. */
 	public static final int POS_OP = 0;
+	/** Bit position of the A operand. */
 	public static final int POS_A = POS_OP + SIZE_OP;
+	/** Bit position of the C operand. */
 	public static final int POS_C = POS_A + SIZE_A;
+	/** Bit position of the B operand. */
 	public static final int POS_B = POS_C + SIZE_C;
+	/** Bit position of the Bx operand. */
 	public static final int POS_Bx = POS_C;
+	/** Bit position of the Ax operand. */
 	public static final int POS_Ax = POS_A;
 
-	// Limits for opcode arguments.
+	/** Maximum value of an opcode. */
 	public static final int MAX_OP = (1 << SIZE_OP) - 1;
+	/** Maximum value of the A operand. */
 	public static final int MAXARG_A = (1 << SIZE_A) - 1;
+	/** Maximum value of the B operand. */
 	public static final int MAXARG_B = (1 << SIZE_B) - 1;
+	/** Maximum value of the C operand. */
 	public static final int MAXARG_C = (1 << SIZE_C) - 1;
+	/** Maximum value of the Bx operand. */
 	public static final int MAXARG_Bx = (1 << SIZE_Bx) - 1;
-	public static final int MAXARG_sBx = MAXARG_Bx >> 1; // sBx' is signed
+	/** Maximum absolute value of the signed Bx operand. */
+	public static final int MAXARG_sBx = MAXARG_Bx >> 1;
+	/** Maximum value of the Ax operand. */
 	public static final int MAXARG_Ax = (1 << SIZE_Ax) - 1;
 
+	/** Bit mask of the opcode. */
 	public static final int MASK_OP = ((1 << SIZE_OP) - 1) << POS_OP;
+	/** Bit mask of the A operand. */
 	public static final int MASK_A = ((1 << SIZE_A) - 1) << POS_A;
+	/** Bit mask of the B operand. */
 	public static final int MASK_B = ((1 << SIZE_B) - 1) << POS_B;
+	/** Bit mask of the C operand. */
 	public static final int MASK_C = ((1 << SIZE_C) - 1) << POS_C;
+	/** Bit mask of the Bx operand. */
 	public static final int MASK_Bx = ((1 << SIZE_Bx) - 1) << POS_Bx;
+	/** Bit mask of the Ax operand. */
 	public static final int MASK_Ax = ((1 << SIZE_Ax) - 1) << POS_Ax;
 
-	// Utilities for reading instructions.
-
+	/**
+	 * Get the opcode from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The opcode.
+	 */
 	public static int GET_OPCODE(int i) {
 		return (i >> POS_OP) & MAX_OP;
 	}
 
+	/**
+	 * Get the A operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The A operand.
+	 */
 	public static int GETARG_A(int i) {
 		return (i >> POS_A) & MAXARG_A;
 	}
 
+	/**
+	 * Get the B operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The B operand.
+	 */
 	public static int GETARG_B(int i) {
 		return (i >> POS_B) & MAXARG_B;
 	}
 
+	/**
+	 * Get the C operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The C operand.
+	 */
 	public static int GETARG_C(int i) {
 		return (i >> POS_C) & MAXARG_C;
 	}
 
+	/**
+	 * Get the Bx operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The Bx operand.
+	 */
 	public static int GETARG_Bx(int i) {
 		return (i >> POS_Bx) & MAXARG_Bx;
 	}
 
+	/**
+	 * Get the signed Bx operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The signed Bx operand.
+	 */
 	public static int GETARG_sBx(int i) {
 		return ((i >> POS_Bx) & MAXARG_Bx) - MAXARG_sBx;
 	}
 
+	/**
+	 * Get the Ax operand from an instruction.
+	 *
+	 * @param i The instruction.
+	 * @return The Ax operand.
+	 */
 	public static int GETARG_Ax(int i) {
 		return (i >> POS_Ax) & MAXARG_Ax;
 	}
@@ -126,6 +191,7 @@ public final class Lua {
 	 * This bit 1 means constant (0 means register)
 	 */
 	private static final int BITRK = (1 << (SIZE_B - 1));
+	/** Maximum index that can be encoded as an RK value. */
 	public static final int MAXINDEXRK = (BITRK - 1);
 
 	/**
@@ -168,61 +234,102 @@ public final class Lua {
 	 ** Kst(x) - constant (in constant table)
 	 ** RK(x) == if ISK(x) then Kst(INDEXK(x)) else R(x)
 	 */
+	/** Copy register R(B) to R(A). */
 	public static final int OP_MOVE = 0;      // A B     R(A) := R(B)
+	/** Load constant Kst(Bx) into R(A). */
 	public static final int OP_LOADK = 1;     // A Bx    R(A) := Kst(Bx)
+	/** Load the constant indexed by the following extra argument into R(A). */
 	public static final int OP_LOADKX = 2;    // A       R(A) := Kst(extra arg)
+	/** Set R(A) to boolean B, incrementing pc if C is nonzero. */
 	public static final int OP_LOADBOOL = 3;  // A B C   R(A) := (Bool)B; if (C) pc++
+	/** Set R(A) through R(A+B) to nil. */
 	public static final int OP_LOADNIL = 4;   // A B     R(A), R(A+1), ..., R(A+B) := nil
+	/** Set R(A) to upvalue B. */
 	public static final int OP_GETUPVAL = 5;  // A B     R(A) := UpValue[B]
 
+	/** Set R(A) to UpValue[B][RK(C)]. */
 	public static final int OP_GETTABUP = 6;  // A B C   R(A) := UpValue[B][RK(C)]
+	/** Set R(A) to R(B)[RK(C)]. */
 	public static final int OP_GETTABLE = 7;  // A B C   R(A) := R(B)[RK(C)]
 
+	/** Set UpValue[A][RK(B)] to RK(C). */
 	public static final int OP_SETTABUP = 8;  // A B C   UpValue[A][RK(B)] := RK(C)
+	/** Set upvalue B to R(A). */
 	public static final int OP_SETUPVAL = 9;  // A B     UpValue[B] := R(A)
+	/** Set R(A)[RK(B)] to RK(C). */
 	public static final int OP_SETTABLE = 10; // A B C   R(A)[RK(B)] := RK(C)
 
+	/** Create a table in R(A) with the given array and hash sizes. */
 	public static final int OP_NEWTABLE = 11; // A B C   R(A) := {} (size = B,C)
 
+	/** Prepare a method call: R(A+1) := R(B); R(A) := R(B)[RK(C)]. */
 	public static final int OP_SELF = 12;     // A B C   R(A+1) := R(B); R(A) := R(B)[RK(C)]
 
+	/** Set R(A) to RK(B) plus RK(C). */
 	public static final int OP_ADD = 13;      // A B C   R(A) := RK(B) + RK(C)
+	/** Set R(A) to RK(B) minus RK(C). */
 	public static final int OP_SUB = 14;      // A B C   R(A) := RK(B) - RK(C)
+	/** Set R(A) to RK(B) multiplied by RK(C). */
 	public static final int OP_MUL = 15;      // A B C   R(A) := RK(B) * RK(C)
+	/** Set R(A) to RK(B) divided by RK(C). */
 	public static final int OP_DIV = 16;      // A B C   R(A) := RK(B) / RK(C)
+	/** Set R(A) to RK(B) modulo RK(C). */
 	public static final int OP_MOD = 17;      // A B C   R(A) := RK(B) % RK(C)
+	/** Set R(A) to RK(B) raised to RK(C). */
 	public static final int OP_POW = 18;      // A B C   R(A) := RK(B) ^ RK(C)
+	/** Set R(A) to the negation of R(B). */
 	public static final int OP_UNM = 19;      // A B     R(A) := -R(B)
+	/** Set R(A) to the logical negation of R(B). */
 	public static final int OP_NOT = 20;      // A B     R(A) := not R(B)
+	/** Set R(A) to the length of R(B). */
 	public static final int OP_LEN = 21;      // A B     R(A) := length of R(B)
 
+	/** Set R(A) to the concatenation of R(B) through R(C). */
 	public static final int OP_CONCAT = 22;   // A B C   R(A) := R(B).. ... ..R(C)
 
+	/** Add sBx to pc, closing upvalues at or above R(A-1) when A is nonzero. */
 	public static final int OP_JMP = 23;      // A sBx   pc+=sBx; if (A) close all upvalues >= R(A - 1)
+	/** Compare RK(B) and RK(C) for equality, skipping when the result differs from A. */
 	public static final int OP_EQ = 24;       // A B C   if ((RK(B) == RK(C)) ~= A) then pc++
+	/** Compare RK(B) and RK(C) with less-than, skipping when the result differs from A. */
 	public static final int OP_LT = 25;       // A B C   if ((RK(B) <  RK(C)) ~= A) then pc++
+	/** Compare RK(B) and RK(C) with less-than-or-equal, skipping when the result differs from A. */
 	public static final int OP_LE = 26;       // A B C   if ((RK(B) <= RK(C)) ~= A) then pc++
 
+	/** Skip the next instruction when the truth of R(A) differs from C. */
 	public static final int OP_TEST = 27;     // A C     if not (R(A) <=> C) then pc++
+	/** If R(B) matches C, assign it to R(A); otherwise skip the next instruction. */
 	public static final int OP_TESTSET = 28;  // A B C   if (R(B) <=> C) then R(A) := R(B) else pc++
 
+	/** Call R(A) with arguments R(A+1) through R(A+B-1) and store results starting at R(A). */
 	public static final int OP_CALL = 29;     // A B C   R(A), ... ,R(A+C-2) := R(A)(R(A+1), ... ,R(A+B-1))
+	/** Tail call R(A) with arguments R(A+1) through R(A+B-1). */
 	public static final int OP_TAILCALL = 30; // A B C   return R(A)(R(A+1), ... ,R(A+B-1))
+	/** Return R(A) through R(A+B-2). */
 	public static final int OP_RETURN = 31;   // A B     return R(A), ... ,R(A+B-2)      (see note)
 
+	/** Advance a numeric for loop and jump backwards while it continues. */
 	public static final int OP_FORLOOP = 32;  // A sBx   R(A)+=R(A+2; if R(A) <?= R(A+1) then { pc+=sBx; R(A+3)=R(A) }*/
+	/** Initialize a numeric for loop and jump to its body check. */
 	public static final int OP_FORPREP = 33;  // A sBx   R(A)-=R(A+2); pc+=sBx
 
+	/** Call the iterator for a generic for loop and store its results. */
 	public static final int OP_TFORCALL = 34; // A C     R(A+3), ... ,R(A+2+C) := R(A)(R(A+1), R(A+2));
+	/** Advance a generic for loop and jump backwards while values remain. */
 	public static final int OP_TFORLOOP = 35; // A sBx   if R(A+1) ~= nil then { R(A)=R(A+1); pc += sBx }
 
+	/** Set a batch of list elements in table R(A). */
 	public static final int OP_SETLIST = 36;  // A B C   R(A)[(C-1)*FPF+i] := R(A+i), 1 <= i <= B
 
+	/** Create a closure from prototype KPROTO[Bx] in R(A). */
 	public static final int OP_CLOSURE = 37;  // A Bx    R(A) := closure(KPROTO[Bx])
 
+	/** Load varargs into R(A) through R(A+B-2). */
 	public static final int OP_VARARG = 38;   // A B     R(A), R(A+1), ..., R(A+B-2) = vararg
 
+	/** Provide an extra argument for the previous opcode. */
 	public static final int OP_EXTRAARG = 39; // Ax      extra (larger) argument for previous opcode
+	/** Number of Lua opcodes. */
 	public static final int NUM_OPCODES = OP_EXTRAARG + 1;
 
 	/*===========================================================================
@@ -255,10 +362,14 @@ public final class Lua {
 	 ** bit 7: operator is a test
 	 */
 
-	public static final int OpArgN = 0;  /* argument is not used */
-	public static final int OpArgU = 1;  /* argument is used */
-	public static final int OpArgR = 2;  /* argument is a register or a jump offset */
-	public static final int OpArgK = 3;  /* argument is a constant or register/constant */
+	/** Argument is not used. */
+	public static final int OpArgN = 0;
+	/** Argument is used. */
+	public static final int OpArgU = 1;
+	/** Argument is a register or a jump offset. */
+	public static final int OpArgR = 2;
+	/** Argument is a constant or register/constant. */
+	public static final int OpArgK = 3;
 
 	private static int opmode(int t, int a, int b, int c, int m) {
 		return (t << 7) | (a << 6) | (b << 4) | (c << 2) | m;
@@ -307,22 +418,52 @@ public final class Lua {
 		opmode(0, 0, OpArgU, OpArgU, iAx),   // OP_EXTRAARG
 	};
 
+	/**
+	 * Get the instruction format of an opcode.
+	 *
+	 * @param m The opcode.
+	 * @return The instruction format.
+	 */
 	public static int getOpMode(int m) {
 		return opmodes[m] & 3;
 	}
 
+	/**
+	 * Get the B operand mode of an opcode.
+	 *
+	 * @param m The opcode.
+	 * @return The B operand mode.
+	 */
 	public static int getBMode(int m) {
 		return (opmodes[m] >> 4) & 3;
 	}
 
+	/**
+	 * Get the C operand mode of an opcode.
+	 *
+	 * @param m The opcode.
+	 * @return The C operand mode.
+	 */
 	public static int getCMode(int m) {
 		return (opmodes[m] >> 2) & 3;
 	}
 
+	/**
+	 * Check whether an opcode sets register A.
+	 *
+	 * @param m The opcode.
+	 * @return Whether the opcode sets register A.
+	 */
 	public static boolean testAMode(int m) {
 		return 0 != (opmodes[m] & (1 << 6));
 	}
 
+	/**
+	 * Check whether an opcode is a test.
+	 *
+	 * @param m The opcode.
+	 * @return Whether the opcode is a test.
+	 */
 	public static boolean testTMode(int m) {
 		return 0 != (opmodes[m] & (1 << 7));
 	}
@@ -375,6 +516,12 @@ public final class Lua {
 		"EXTRAARG",
 	};
 
+	/**
+	 * Get the name of an opcode.
+	 *
+	 * @param opcode The opcode.
+	 * @return The opcode's name.
+	 */
 	public static String getOpName(int opcode) {
 		return opcodeNames[opcode];
 	}

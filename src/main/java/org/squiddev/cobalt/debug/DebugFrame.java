@@ -147,14 +147,36 @@ public final class DebugFrame {
 	 */
 	public Upvalue lastUpvalue;
 
+	/**
+	 * Opaque continuation state managed by the {@code AutoUnwind}/{@code SuspendedAction} instrumentation contract.
+	 * <p>
+	 * Suspendable methods store their continuation here across yields; embedders should treat this field as internal
+	 * runtime state.
+	 *
+	 * @see org.squiddev.cobalt.unwind.SuspendedTask
+	 */
 	public Object state;
 
+	/**
+	 * The frame below this one on the call stack.
+	 */
 	public final DebugFrame previous;
 
 	private static final LuaString TEMPORARY = ValueFactory.valueOf("(*temporary)");
 
+	/**
+	 * The varargs passed to this frame, and any extra state preserved across a yield.
+	 */
 	public Varargs varargs, extras;
+
+	/**
+	 * The current program counter, the previous program counter, and the top of the frame's stack.
+	 */
 	public int pc = -1, oldPc = -1, top = -1;
+
+	/**
+	 * Bitmask of {@code FLAG_*} constants describing this frame.
+	 */
 	public int flags;
 
 	DebugFrame(DebugFrame previous) {
@@ -162,6 +184,9 @@ public final class DebugFrame {
 		func = null;
 	}
 
+	/**
+	 * Close all open upvalues belonging to this frame.
+	 */
 	public void cleanup() {
 		Upvalue upvalue = lastUpvalue;
 		while (upvalue != null) upvalue = upvalue.close();
@@ -178,12 +203,23 @@ public final class DebugFrame {
 		oldPc = pc = top = -1;
 	}
 
+	/**
+	 * Close all upvalues at or above the given stack slot.
+	 *
+	 * @param until The first stack slot whose upvalues should be closed.
+	 */
 	public void closeUpvalues(int until) {
 		Upvalue upvalue = lastUpvalue;
 		while (upvalue != null && upvalue.getIndex() >= until) upvalue = upvalue.close();
 		lastUpvalue = upvalue;
 	}
 
+	/**
+	 * Get or create the upvalue for a stack slot.
+	 *
+	 * @param slot The stack slot.
+	 * @return The upvalue for this slot.
+	 */
 	public Upvalue getUpvalue(int slot) {
 		Upvalue upvalue = lastUpvalue, next = null;
 		// We've got a linked list of the form U(1) <- ... <- U(slot) <- ... <- U(top). Keep
@@ -240,10 +276,21 @@ public final class DebugFrame {
 		return DebugHelpers.getFuncName(previous, stackpos);
 	}
 
+	/**
+	 * Get the short source name and current line of this frame.
+	 *
+	 * @return The source location, or {@code null} if this frame has no closure.
+	 */
 	public @Nullable String sourceLine() {
 		return closure == null ? null : closure.getPrototype().shortSource() + ":" + currentLine();
 	}
 
+	/**
+	 * Get the name of a local variable at the current program counter.
+	 *
+	 * @param index The local variable slot.
+	 * @return The local's name, or {@code null} if no name is available.
+	 */
 	public LuaString getLocalName(int index) {
 		if (closure == null) return null;
 		LuaString name = closure.getPrototype().getLocalName(index, pc);

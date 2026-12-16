@@ -35,23 +35,24 @@ import java.io.InputStream;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 
 /**
- * Class to manage loading of {@link Prototype} instances.
+ * Utilities for loading Lua chunks into {@link LuaClosure} instances.
  * <p>
- * The {@link LoadState} class exposes one main function,
- * namely {@link #load(LuaState, InputStream, LuaString, LuaValue)},
- * to be used to load code from a particular input stream.
+ * {@link #load(LuaState, InputStream, LuaString, LuaValue)} compiles or reads the stream with
+ * {@link LuaC#compile(LuaState, InputStream, LuaString)} and creates a closure using the {@link FunctionFactory}
+ * configured on the {@link LuaState}. By default this is
+ * {@link #interpretedFunction(Prototype, LuaValue)}.
  * <p>
- * A simple pattern for loading and executing code is
- * <pre> {@code
- * LuaValue _G = JsePlatform.standardGlobals();
- * LoadState.load( new FileInputStream("main.lua"), "main.lua", _G ).call();
- * } </pre>
- * This should work regardless of which {@link FunctionFactory}
- * has been installed.
- * <p>
- * Prior to loading code, a compiler should be installed.
- * <p>
- * By default, when using {@link CoreLibraries} to construct globals, the {@link LuaC} compiler is installed.
+ * A simple pattern for loading and executing code is:
+ * <pre>{@code
+ * LuaState state = LuaState.builder().build();
+ * CoreLibraries.standardGlobals(state);
+ * try (InputStream in = Files.newInputStream(Path.of("main.lua"))) {
+ *     LuaClosure chunk = LoadState.load(state, in, "main.lua", state.globals());
+ *     LuaThread.runMain(state, chunk);
+ * }
+ * }</pre>
+ * Loading may throw checked {@link CompileException} or {@link LuaError}. Binary chunks additionally require a
+ * {@link BytecodeFormat}, such as {@link LuaBytecodeFormat#instance()}, to be configured on the state.
  *
  * @see FunctionFactory
  * @see LuaClosure
@@ -78,7 +79,11 @@ public final class LoadState {
 	}
 
 	/**
-	 * A basic {@link FunctionFactory} which loads into
+	 * A basic {@link FunctionFactory} which creates an interpreted closure with the given environment.
+	 *
+	 * @param prototype The function prototype.
+	 * @param env       The function's environment.
+	 * @return The loaded closure.
 	 */
 	public static LuaClosure interpretedFunction(Prototype prototype, LuaValue env) {
 		LuaInterpretedFunction closure = new LuaInterpretedFunction(prototype);
@@ -87,20 +92,31 @@ public final class LoadState {
 		return closure;
 	}
 
+	/**
+	 * Load Lua in either binary or text form from an input stream.
+	 *
+	 * @param state  The current Lua state.
+	 * @param stream The stream to read.
+	 * @param name   The chunk name.
+	 * @param env    The environment table.
+	 * @return The loaded closure.
+	 * @throws CompileException If the chunk cannot be parsed.
+	 * @throws LuaError        If reading the chunk fails.
+	 */
 	public static LuaClosure load(LuaState state, InputStream stream, String name, LuaValue env) throws CompileException, LuaError {
 		return load(state, stream, valueOf(name), env);
 	}
 
 	/**
-	 * Load lua in either binary or text form from an input stream.
+	 * Load Lua in either binary or text form from an input stream.
 	 *
-	 * @param state  The current lua state
-	 * @param stream InputStream to read, after having read the first byte already
+	 * @param state  The current Lua state
+	 * @param stream Input stream positioned at the start of the chunk
 	 * @param name   Name to apply to the loaded chunk
 	 * @param env    Environment to load into
-	 * @return {@link Prototype} that was loaded
-	 * @throws IllegalArgumentException If the signature is bac
-	 * @throws CompileException         If the stream cannot be loaded.
+	 * @return {@link LuaClosure} that was loaded
+	 * @throws CompileException If the stream cannot be loaded or the chunk is malformed
+	 * @throws LuaError                 If reading the stream fails
 	 */
 	public static LuaClosure load(LuaState state, InputStream stream, LuaString name, LuaValue env) throws CompileException, LuaError {
 		return state.compiler.load(LuaC.compile(state, stream, name), env);

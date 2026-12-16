@@ -8,6 +8,9 @@ import org.squiddev.cobalt.unwind.SuspendedFunction;
 import java.io.IOException;
 import java.io.OutputStream;
 
+/**
+ * Reads and writes Lua 5.2 binary bytecode chunks.
+ */
 public final class LuaBytecodeFormat implements BytecodeFormat {
 	/**
 	 * Signature byte indicating the file is a compiled binary chunk
@@ -34,6 +37,11 @@ public final class LuaBytecodeFormat implements BytecodeFormat {
 	private LuaBytecodeFormat() {
 	}
 
+	/**
+	 * Get the singleton bytecode format instance.
+	 *
+	 * @return The shared instance.
+	 */
 	public static LuaBytecodeFormat instance() {
 		return INSTANCE;
 	}

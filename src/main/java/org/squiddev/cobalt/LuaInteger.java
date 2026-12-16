@@ -43,16 +43,24 @@ package org.squiddev.cobalt;
  */
 public final class LuaInteger extends LuaNumber {
 
-	private static final LuaInteger[] intValues = new LuaInteger[512];
+	private static final int CACHE_MIN = -1024;
+	private static final int CACHE_MAX = 1023;
+	private static final LuaInteger[] intValues = new LuaInteger[CACHE_MAX - CACHE_MIN + 1];
 
 	static {
-		for (int i = 0; i < 512; i++) {
-			intValues[i] = new LuaInteger(i - 256);
+		for (int i = 0; i < intValues.length; i++) {
+			intValues[i] = new LuaInteger(i + CACHE_MIN);
 		}
 	}
 
+	/**
+	 * Get a {@link LuaInteger} for an int, using a cache for small values.
+	 *
+	 * @param i The value to convert.
+	 * @return The Lua integer.
+	 */
 	public static LuaInteger valueOf(int i) {
-		return i <= 255 && i >= -256 ? intValues[i + 256] : new LuaInteger(i);
+		return i >= CACHE_MIN && i <= CACHE_MAX ? intValues[i - CACHE_MIN] : new LuaInteger(i);
 	}
 
 	// TODO consider moving this to LuaValue
@@ -61,15 +69,13 @@ public final class LuaInteger extends LuaNumber {
 	 * Return a LuaNumber that represents the value provided
 	 *
 	 * @param l long value to represent.
-	 * @return LuaNumber that is eithe LuaInteger or LuaDouble representing l
+	 * @return LuaNumber that is either a LuaInteger or LuaDouble representing l
 	 * @see ValueFactory#valueOf(int)
 	 * @see ValueFactory#valueOf(double)
 	 */
 	public static LuaNumber valueOf(long l) {
 		int i = (int) l;
-		return l == i ? (i <= 255 && i >= -256 ? intValues[i + 256] :
-			new LuaInteger(i)) :
-			LuaDouble.valueOf(l);
+		return l == i ? valueOf(i) : LuaDouble.valueOf(l);
 	}
 
 	/**
@@ -86,6 +92,11 @@ public final class LuaInteger extends LuaNumber {
 		this.v = i;
 	}
 
+	/**
+	 * Get the value as an int.
+	 *
+	 * @return The integer value.
+	 */
 	public int intValue() {
 		return v;
 	}

@@ -27,6 +27,9 @@ package org.squiddev.cobalt;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * Factory methods for constructing Lua values.
+ */
 public final class ValueFactory {
 	private static final int MAX_DEPTH = 5;
 
@@ -124,6 +127,7 @@ public final class ValueFactory {
 	 * @param items array of {@link LuaValue} containing the keys and values to use in initialization
 	 *              in order {@code {key-a, value-a, key-b, value-b, ...} }
 	 * @return new {@link LuaTable} instance with non-sequential keys coming from the supplied array.
+	 * @throws LuaError If a key or value is invalid.
 	 */
 	public static LuaTable tableOf(LuaValue... items) throws LuaError {
 		LuaTable table = new LuaTable(0, items.length >> 1);
@@ -147,7 +151,7 @@ public final class ValueFactory {
 	 * Construct a LuaUserdata for an object with a user supplied metatable.
 	 *
 	 * @param o         The java instance to be wrapped as userdata
-	 * @param metatable The metatble to associate with the userdata instance.
+	 * @param metatable The metatable to associate with the userdata instance.
 	 * @return {@link LuaUserdata} value wrapping the java instance.
 	 */
 	public static LuaUserdata userdataOf(Object o, LuaTable metatable) {

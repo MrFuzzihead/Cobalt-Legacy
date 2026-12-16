@@ -359,6 +359,16 @@ describe("Lua tables", function()
 	end
 
 	describe("table.insert", function()
+		direct_and_proxy("validates positions", function(wrap)
+			local tbl = { 10, 20 }
+			expect.error(table.insert, wrap(tbl), 0, 1):str_match("position out of bounds")
+			expect.error(table.insert, wrap(tbl), 4, 1):str_match("position out of bounds")
+			expect.error(table.insert, wrap(tbl), -1, 1):str_match("position out of bounds")
+			table.insert(wrap(tbl), 3, 30)
+			table.insert(wrap(tbl), 1, 5)
+			expect(tbl):same { 5, 10, 20, 30 }
+		end)
+
 		direct_and_proxy("inserts at the beginning of the list", function(wrap)
 			local function mk_expected(size)
 				local out = {}
@@ -428,6 +438,17 @@ describe("Lua tables", function()
 			return out
 		end
 
+		direct_and_proxy("validates positions", function(wrap)
+			local tbl = { 10, 20 }
+			expect.error(table.remove, wrap(tbl), 0):str_match("position out of bounds")
+			expect.error(table.remove, wrap(tbl), 4):str_match("position out of bounds")
+			expect.error(table.remove, wrap(tbl), -1):str_match("position out of bounds")
+			expect(select('#', table.remove(wrap(tbl), 3))):eq(1)
+			expect(tbl):same { 10, 20 }
+			expect(table.remove(wrap(tbl), 1)):eq(10)
+			expect(tbl):same { 20 }
+		end)
+
 		direct_and_proxy("remove at beginning of list", function(wrap)
 			local function mk_expect(size)
 				local out = {}
@@ -472,18 +493,16 @@ describe("Lua tables", function()
 	describe("table.insert/table.remove PUC Lua tests", function()
 		-- Combined tests of table.insert and table.remove from nextvar.
 
-		-- Some assertions are commented out here, as we don't do the bounds checks that Lua 5.2 do.
-
 		local function test(a)
-			-- expect.error(table.insert, a, 2, 20)
+			expect.error(table.insert, a, 2, 20):str_match("position out of bounds")
 			table.insert(a, 10); table.insert(a, 2, 20)
 			table.insert(a, 1, -1); table.insert(a, 40)
 			table.insert(a, #a+1, 50)
 			table.insert(a, 2, -2)
 			expect(a[2]):ne(nil)
 			expect(a["2"]):eq(nil)
-			-- expect.error(table.insert, a, 0, 20)
-			-- expect.error(table.insert, a, #a + 2, 20)
+			expect.error(table.insert, a, 0, 20):str_match("position out of bounds")
+			expect.error(table.insert, a, #a + 2, 20):str_match("position out of bounds")
 			expect(table.remove(a,1)):eq(-1)
 			expect(table.remove(a,1)):eq(-2)
 			expect(table.remove(a,1)):eq(10)
@@ -542,7 +561,9 @@ describe("Lua tables", function()
 		it("test #5", function()
 			local a = {10,20,30,40}
 			expect(table.remove(a, #a + 1)):eq(nil)
-			-- expect.error(table.remove, a, 0)
+			expect(select('#', table.remove(a, #a + 1))):eq(1)
+			expect.error(table.remove, a, 0):str_match("position out of bounds")
+			expect.error(table.remove, a, #a + 2):str_match("position out of bounds")
 			expect(a[#a]):eq(40)
 			expect(table.remove(a, #a)):eq(40)
 			expect(a[#a]):eq(30)
@@ -823,6 +844,20 @@ describe("Lua tables", function()
 		end)
 	end)
 
+	describe("numeric keys", function()
+		it("treats negative zero as zero", function()
+			local t = {}
+			t[0] = "zero"
+			expect(t[-0.0]):eq("zero")
+			t[-0.0] = "negative"
+			expect(t[0]):eq("negative")
+			expect(t[-0.0]):eq("negative")
+			local seen = 0
+			for _ in pairs(t) do seen = seen + 1 end
+			expect(seen):eq(1)
+		end)
+	end)
+
 	describe("table.pack", function()
 		it("counts nils :lua>=5.2", function()
 			expect(table.pack(1, "foo", nil, nil)):same { n = 4, 1, "foo" }
@@ -890,6 +925,7 @@ describe("Lua tables", function()
 			expect.error(table.unpack, {}, mini, maxi):eq("too many results to unpack")
 			expect.error(table.unpack, {}, -maxi, maxi):eq("too many results to unpack")
 			expect.error(table.unpack, {}, minI, maxI):eq("too many results to unpack")
+			expect.error(table.unpack, {}, 1, 1000001):eq("too many results to unpack")
 			table.unpack({}, maxi, 0)
 			table.unpack({}, maxi, 1)
 			table.unpack({}, maxI, minI)
@@ -906,6 +942,15 @@ describe("Lua tables", function()
 			a, b = table.unpack(t, minI, minI + 1); assert(a == 12.3 and b == 23.5)
 			a, b = table.unpack(t, minI, minI); assert(a == 12.3 and b == nil)
 			a, b = table.unpack(t, minI + 1, minI); assert(a == nil and b == nil)
+		end)
+
+		it("validates ranges on proxy tables", function()
+			local proxy = create_userdata_with_mt({
+				__len = function() return 2^31 - 1 end,
+				__index = function() return 1 end,
+			})
+			expect.error(table.unpack, proxy, -(2^31), 2^31 - 1):eq("too many results to unpack")
+			expect.error(table.unpack, proxy, 0):eq("too many results to unpack")
 		end)
 
 		it("takes slices of tables", function()
@@ -1047,6 +1092,9 @@ describe("Lua tables", function()
 		it("rejects out-of-range lengths", function()
 			expect.error(table.create, -1):str_match("out of range")
 			expect.error(table.create, 0, -1):str_match("out of range")
+			expect.error(table.create, 2^20 + 1):str_match("out of range")
+			expect.error(table.create, 0, 2^20 + 1):str_match("out of range")
+			expect.error(table.create, 0, 1073741825):str_match("out of range")
 		end)
 	end)
 end)

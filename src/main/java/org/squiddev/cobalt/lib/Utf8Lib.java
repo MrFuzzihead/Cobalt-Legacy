@@ -9,8 +9,12 @@ import static org.squiddev.cobalt.Constants.NONE;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 import static org.squiddev.cobalt.ValueFactory.varargsOf;
 
+/**
+ * Implements the Lua 5.3 {@code utf8} library.
+ */
 public final class Utf8Lib {
 	private static final int[] LIMITS = {0xFF, 0x7F, 0x7FF, 0xFFFF};
+	/** The maximum Unicode code point. */
 	public static final long MAX_UNICODE = 0x10FFFFL;
 
 	/**
@@ -29,6 +33,12 @@ public final class Utf8Lib {
 	private Utf8Lib() {
 	}
 
+	/**
+	 * Register the utf8 library in the given state.
+	 *
+	 * @param state The Lua state to register the library in.
+	 * @throws LuaError If registering the library fails.
+	 */
 	public static void add(LuaState state) throws LuaError {
 		var self = new Utf8Lib();
 		self.codesIter = RegisteredFunction.ofV("utf8.codesIter", Utf8Lib::codesIter).create();
@@ -46,6 +56,16 @@ public final class Utf8Lib {
 		LibFunction.setGlobalLibrary(state, "utf8", t);
 	}
 
+	/**
+	 * Encode a Unicode code point as UTF-8.
+	 * <p>
+	 * The bytes are written into the first eight bytes of the destination array, ending at index 7. The destination
+	 * must be at least eight bytes long.
+	 *
+	 * @param buffer    The destination array.
+	 * @param codepoint The Unicode code point.
+	 * @return The number of bytes written.
+	 */
 	public static int buildCharacter(byte[] buffer, long codepoint) {
 		int mfb = 0x3f;
 		int j = 1;
@@ -93,9 +113,11 @@ public final class Utf8Lib {
 		if (j > length) throw ErrorFactory.argError(3, "out of bounds");
 		if (i > j) return NONE;
 
-		IntBuffer off = new IntBuffer();
+		long size = (long) j - i + 1;
+		if (size > StringLib.MAX_RESULTS) throw new LuaError("string slice too long");
 		int n = 0;
-		LuaNumber[] codepoints = new LuaNumber[j - i + 1];
+		LuaNumber[] codepoints = new LuaNumber[(int) size];
+		IntBuffer off = new IntBuffer();
 
 		do {
 			long codepoint = decodeUtf8(s, i - 1, off);

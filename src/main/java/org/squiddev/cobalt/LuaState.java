@@ -33,10 +33,15 @@ import org.squiddev.cobalt.interrupt.InterruptAction;
 import org.squiddev.cobalt.interrupt.InterruptHandler;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Global lua state
+ * Global Lua state.
+ * <p>
+ * Each state owns its globals, registry, metatables, compiler, and main thread. Use one state per execution/thread;
+ * there is no general thread-safety or sharing guarantee across threads. Configure optional behavior with
+ * {@link #builder()}, and use {@link #interrupt()} as the cross-thread interrupt entry point.
  */
 public final class LuaState {
 	/**
@@ -70,13 +75,13 @@ public final class LuaState {
 	public LuaTable threadMetatable;
 
 	/**
-	 * The compiler for this threstate
+	 * The compiler used by this state
 	 */
 	public final LoadState.FunctionFactory compiler;
 
 	private final @Nullable BytecodeFormat bytecodeFormat;
 
-	private volatile boolean interrupted;
+	private final AtomicBoolean interrupted = new AtomicBoolean();
 	private final InterruptHandler interruptHandler;
 
 	/**
@@ -98,6 +103,9 @@ public final class LuaState {
 
 	private final GlobalRegistry registry = new GlobalRegistry();
 
+	/**
+	 * Create a Lua state with default settings.
+	 */
 	public LuaState() {
 		this(new LuaState.Builder());
 	}
@@ -169,7 +177,7 @@ public final class LuaState {
 	 */
 	public void interrupt() {
 		if (interruptHandler == null) throw new IllegalStateException("LuaState has no interrupt handler");
-		interrupted = true;
+		interrupted.set(true);
 	}
 
 	/**
@@ -180,7 +188,8 @@ public final class LuaState {
 	 * @see #handleInterruptWithoutYield()
 	 */
 	public boolean isInterrupted() {
-		return interrupted;
+		// Without a handler, interrupt() always throws, so the flag can never be set through the public API.
+		return interruptHandler != null && interrupted.get();
 	}
 
 	/**
@@ -192,7 +201,7 @@ public final class LuaState {
 	 * @see #interrupt()
 	 */
 	public void handleInterrupt() throws UnwindThrowable, LuaError {
-		interrupted = false;
+		interrupted.getAndSet(false);
 		switch (interruptHandler.interrupted()) {
 			case CONTINUE -> {
 			}
@@ -201,9 +210,11 @@ public final class LuaState {
 					throw new IllegalStateException("Called checkInterrupt from a " + currentThread.getStatus().getDisplayName() + " thread");
 				}
 
-				DebugFrame top = currentThread.getDebugState().getStackUnsafe();
-				top.flags |= DebugFrame.FLAG_INTERRUPTED;
+				// Without an active frame (for example, a host-side compile) there is nowhere to suspend to.
+				DebugFrame top = currentThread.getDebugState().getStack();
+				if (top == null) return;
 
+				top.flags |= DebugFrame.FLAG_INTERRUPTED;
 				throw UnwindThrowable.suspend();
 			}
 		}
@@ -217,24 +228,41 @@ public final class LuaState {
 	 * @see #interrupt()
 	 */
 	public void handleInterruptWithoutYield() throws LuaError {
-		interrupted = false;
+		interrupted.getAndSet(false);
 		switch (interruptHandler.interrupted()) {
 			case CONTINUE -> {
 			}
 			// We can't suspend here, so just set the interrupted flag again so we check later.
-			case SUSPEND -> interrupted = true;
+			case SUSPEND -> interrupted.set(true);
 		}
 	}
 
+	/**
+	 * Report an internal VM error.
+	 *
+	 * @param error The error to report.
+	 * @deprecated Use {@link #reportInternalError(Throwable, Supplier)} to provide a message.
+	 */
 	@Deprecated
 	public void reportInternalError(Throwable error) {
 		if (reportError != null) reportError.report(error, () -> "Uncaught Java exception");
 	}
 
+	/**
+	 * Report an internal VM error.
+	 *
+	 * @param error   The error to report.
+	 * @param message A supplier of the error message.
+	 */
 	public void reportInternalError(Throwable error, Supplier<String> message) {
 		if (reportError != null) reportError.report(error, message);
 	}
 
+	/**
+	 * Create a new builder for a Lua state.
+	 *
+	 * @return A new builder.
+	 */
 	public static LuaState.Builder builder() {
 		return new LuaState.Builder();
 	}
@@ -243,6 +271,12 @@ public final class LuaState {
 	 * A mutable builder for {@link LuaState}s.
 	 */
 	public static class Builder {
+		/**
+		 * Create a new builder with default settings.
+		 */
+		public Builder() {
+		}
+
 		private LoadState.FunctionFactory compiler = LoadState::interpretedFunction;
 		private @Nullable InterruptHandler interruptHandler;
 		private @Nullable ErrorReporter reportError;
@@ -258,7 +292,10 @@ public final class LuaState {
 		}
 
 		/**
-		 * Set the compiler for this Lua state. This defaults to using the {@link LuaC} compiler.
+		 * Set the compiler for this Lua state. This defaults to
+		 * {@link LoadState#interpretedFunction(Prototype, LuaValue)}. {@link LuaC} is used by
+		 * {@link LoadState#load(LuaState, java.io.InputStream, String, LuaValue)} to compile or read a chunk into a
+		 * {@link Prototype} before applying this compiler.
 		 *
 		 * @param compiler The new compiler to use
 		 * @return This builder

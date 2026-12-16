@@ -38,6 +38,7 @@ public final class CoreLibraries {
 	 * Create a standard set of globals and setup a thread
 	 *
 	 * @param state The current lua state
+	 * @throws LuaError If registering a library fails.
 	 * @see #debugGlobals(LuaState)
 	 * @see CoreLibraries
 	 */
@@ -54,6 +55,7 @@ public final class CoreLibraries {
 	 * Create standard globals including the {@link DebugLib} library.
 	 *
 	 * @param state The current lua state
+	 * @throws LuaError If registering a library fails.
 	 * @see #standardGlobals(LuaState)
 	 * @see CoreLibraries
 	 * @see DebugLib
