@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedInvocationConstants;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +37,7 @@ import org.squiddev.cobalt.lib.Utf8Lib;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 
 import static org.squiddev.cobalt.ValueFactory.valueOf;
 
@@ -44,6 +46,8 @@ import static org.squiddev.cobalt.ValueFactory.valueOf;
  */
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 public class AssertTests {
+	private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
 	@ParameterizedTest(name = ParameterizedInvocationConstants.ARGUMENTS_WITH_NAMES_PLACEHOLDER)
 	@ValueSource(strings = {"table-hash-01", "table-hash-02"})
 	public void tables(String name) throws IOException, CompileException, LuaError, InterruptedException {
@@ -96,6 +100,12 @@ public class AssertTests {
 		"verybig",
 	})
 	public void lua51(String name) throws Exception {
+		// The upstream files.lua test relies on GC closing file handles before os.rename; on Windows open
+		// handles keep the file locked. Skip only that platform-sensitive test there.
+		if (name.equals("files")) {
+			Assumptions.assumeFalse(IS_WINDOWS, "Lua 5.1 files test relies on GC-closing file handles on Windows");
+		}
+
 		new File("libs").mkdirs();
 		new File("libs/P1").mkdirs();
 
