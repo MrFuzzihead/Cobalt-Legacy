@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt.debug;
 
+import cc.tweaked.cobalt.internal.StackPool;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.function.Dispatch;
 
@@ -205,7 +206,9 @@ public final class DebugState {
 		DebugFrame frame = stack[top--];
 		if ((frame.flags & FLAG_JAVA_STACK) != 0) javaCount--;
 		assert javaCount >= 0;
+		LuaValue[] values = frame.stack;
 		frame.clear();
+		StackPool.release(values);
 	}
 
 	/**

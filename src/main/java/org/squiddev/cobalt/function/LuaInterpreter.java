@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt.function;
 
+import cc.tweaked.cobalt.internal.StackPool;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.debug.DebugFrame;
 import org.squiddev.cobalt.debug.DebugState;
@@ -42,9 +43,7 @@ final class LuaInterpreter {
 	}
 
 	private static LuaValue[] createStack(Prototype prototype) {
-		LuaValue[] stack = new LuaValue[prototype.maxStackSize];
-		System.arraycopy(NILS, 0, stack, 0, prototype.maxStackSize);
-		return stack;
+		return StackPool.acquire(prototype.maxStackSize);
 	}
 
 	public static void setupCall(DebugState ds, DebugFrame frame, LuaInterpretedFunction function, int flags) throws UnwindThrowable, LuaError {
