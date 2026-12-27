@@ -671,3 +671,50 @@ Every candidate was checked against the current tree before implementation.
 
 - Version checks: clean branch -> `0.9.5-git.<distance>+<hash>` (detached fallback) / branch-aware with branch present; local dirty -> `-dirty`; temporary exact tag `v0.9.10` -> `0.9.10`; tag dirty -> `0.9.10-<branch>+<hash>-dirty`; commit after tag -> `0.9.10-<branch>.1+<hash>` (plus `-dirty` when dirty); `VERSION=v0.9.10` and `-PcobaltVersion=v0.9.12` normalize to `0.9.10`/`0.9.12`.
 - Configuration-cache test in an isolated worktree confirmed dirty-state changes trigger version recomputation and repeated clean builds reuse the cache.
+
+---
+
+## 18. Implementation notes: low-risk overflow and fuzzing batch
+
+**Branch:** `fix/fuzz-overflow-hardening` (cut from `main` at `2158192`). The first commit (`0434902`) carries the staged `.pi` sub-agent configuration updates onto the branch. The remaining commits contain only low-risk hardening, tests, and documentation; no feature/API/behavior changes beyond safer overflow errors were added.
+
+### Scope audit
+
+| Candidate | Disposition | Reason |
+|---|---|---|
+| Issue #79: fuzz format strings, patterns, `string.pack`/`unpack`, parser | **Implemented** | High value, test-only, deterministic seeds; aligned with existing seeded property-test pattern. |
+| Issue #67: remaining string/table length overflows | **Implemented** | Direct safety win for player Lua; targeted guards avoid multi-GB allocations and unchecked array/capacity overflow. |
+| Release/JitPack/README status | **Updated** | Current `0.10.0` tag is verified on JitPack and consumed by Computercraft-Legacy; the previous README still described that follow-through as pending. |
+| Issue #91 (`ipairs` vs `pairs` error text) | **Deferred** | Changes observable Lua 5.2-style error behavior and existing compare snapshots; best paired with an explicit error-message compatibility decision. |
+| Issue #31 (detailed argument errors) | **Deferred** | Cross-cutting error text/function-name plumbing affects snapshots and consumer-visible diagnostics; higher regression risk than this batch. |
+| Issue #66 (memory limits via allocation sampling), #3 (persistence) | **Deferred** | Large design/feature efforts with adversarial/security and API implications; remain roadmap items. |
+| Issues #82 (busted-style test port), #81 (benchmarking) | **Not selected** | #82 is test-maintenance with low runtime value; #81 is already substantially addressed by the existing JMH suite and manual workflow. |
+| Existing ANALYSIS residuals (feature/refactor roadmap, `verybig` fixture, etc.) | **Unchanged** | Intentionally deferred; no scope creep into broad refactors or feature work. |
+
+### Implemented changes
+
+- **`Buffer.ensure` overflow hardening:** `ensure(int)` now rejects negative space and uses `long` arithmetic for required capacity and growth, preventing `length + space` from wrapping negative and silently bypassing array bounds. Added `Buffer.length()` for checked callers and `BufferTest.ensureRejectsOverflowInsteadOfWrappingLength`.
+- **`table.concat` length validation:** `TableLib.concatImpl` resolves values once into a part list, tracks the total length in a `long` with an overflow check, and raises `LuaError("string length overflow")` before allocating a buffer. Metamethod/yield evaluation order is preserved. Added `OverflowHardeningTest.tableConcatRejectsTotalLengthOverflowWithoutAllocating` (2048 references to one 1 MiB string, no multi-GB allocation) plus normal/empty range coverage.
+- **`string.gsub` checked appends:** `StringMatch` routes all `gsub` output through checked append helpers, keeping byte/string appends within `Integer.MAX_VALUE` and raising the same Lua length-overflow error instead of overflowing a `Buffer`.
+- **`string.pack`/`unpack` overflow guards:** `StringPacker` uses a `long`-checked private buffer `ensure`, checks `(long) string.length() + 1` for `z` strings, and computes `unpack` required-end bounds in `long` so a huge `c` size cannot wrap the previous int check. `OverflowHardeningTest.unpackRejectsLengthOverflowCheckForHugeCharSize` covers the wrapped-size case.
+- **Seeded property/fuzz tests (issue #79):**
+  - `SeededFormatPropertyTest`: 900 deterministic iterations over generated/malformed `string.format` specs and mixed primitive arguments; successful calls must return a string, failures must be `LuaError`. Also covers 300 generated valid conversion specs.
+  - `SeededPatternPropertyTest`: 350 deterministic pattern/subject/replacement combinations across `find`, `match`, `gmatch`, and `gsub`, including malformed patterns/escapes and an iterator termination bound.
+  - `SeededStringPackPropertyTest`: 400 generated valid pack/unpack formats with `packsize` and final-position checks, plus 400 malformed format/data iterations requiring Lua-error-only failures.
+  - `SeededParserPropertyTest`: 800 mutated valid Lua sources/random byte inputs requiring `LuaC.compile` to either return a valid prototype (stack size within `LuaC.MAXSTACK`) or throw `CompileException`/`LuaError`.
+  - Added package-private `SeededPropertySupport` for shared standard-state setup, direct string-library invocation, and bounded random input generation.
+- **Documentation:** README now lists the new seeded/fuzz and overflow test suites, documents the verified `com.github.MrFuzzihead:Cobalt-Legacy:0.10.0` JitPack coordinate and Computercraft-Legacy integration, and updates the version/JitPack examples from `0.9.10` to `0.10.0`.
+
+### Verification
+
+- `./gradlew clean build --no-daemon --console=plain`: **794 tests, 0 failures, 0 errors, 46 expected LuaSpec pending skips**; Checker Framework (`checkerDoubles` + `checkerNonNull`), JaCoCo floor (**96.4% line / 83.1% branch**), `verifyInstrumentedClasses` (**195 classes: 172 source, 23 generated; Java 61**), and Javadoc/Javadoc jar all pass.
+- New focused tests: `BufferTest` (3), `OverflowHardeningTest` (3), and the four new seeded suites (6 tests) all pass; added seeded/overflow tests total ~0.07 s in the test report.
+- `./gradlew javadoc --rerun-tasks --no-daemon --console=plain`: succeeds with 0 warnings/errors.
+- `git diff --check` clean; no scratch files remain; JitPack API check reports `0.10.0` as `ok` and its POM is reachable; sibling Computercraft-Legacy uses the verified JitPack coordinate.
+
+### Deferred items / deliberate residuals
+
+- Issues #91, #31, #66, #3, #82, and #81 are intentionally not included; reasons are recorded in the scope audit above.
+- `table.concat` now retains resolved string references until total-length validation completes, a small bounded temporary allocation; it is not covered by the existing JMH suite. No production allocation behavior changes outside oversized/error paths.
+- Existing residuals from sections 14–16 remain: `verybig` fixture excluded as stale, large compiler-limit cases untested, differential conformance diagnostic-only, consumer integration manual/compile-only, and no CI benchmark timing gates.
+- No PR was opened until this verification completed; the branch includes the `.pi` sub-agent configuration commit as requested.

@@ -58,6 +58,16 @@ assertion suites, golden compare/bytecode fixtures, coroutine tests, and determi
   execution against Java-evaluated expected values.
 - `SeededBytecodeMutationPropertyTest` mutates/truncates a valid binary chunk with fixed seeds and requires every
   mutant to either load or fail with a Lua compile error, never an unchecked Java exception.
+- `SeededFormatPropertyTest` fuzzes valid and malformed `string.format` specifications with mixed primitive
+  arguments and requires either a string result or a Lua error.
+- `SeededPatternPropertyTest` fuzzes generated Lua patterns, subjects, and replacements across `find`, `match`,
+  `gmatch`, and `gsub`, including malformed patterns and replacement escapes.
+- `SeededStringPackPropertyTest` round-trips generated valid `string.pack`/`string.unpack` formats, checks
+  `string.packsize`, and fuzzes malformed formats for Lua-error-only failures.
+- `SeededParserPropertyTest` mutates valid Lua snippets and random byte input, requiring `LuaC.compile` to either
+  return a valid prototype or throw a compile/Lua error without unchecked exceptions.
+- `OverflowHardeningTest` and `BufferTest` cover length-overflow guards for `Buffer.ensure`, `table.concat`,
+  `string.gsub`, and `string.unpack` without allocating multi-GB strings.
 
 Selected Lua 5.3 fixtures are documented with their upstream provenance and exclusion rationale in
 [`src/test/resources/assert/lua5.3/README.md`](src/test/resources/assert/lua5.3/README.md).
@@ -86,8 +96,8 @@ The `javadoc` task builds with no warnings.
 ### Version selection
 
 The project version is derived from Git history (following GTNH's Git-versioning approach) rather than stored in a
-`VERSION` file. Leading `v` prefixes on version tags are stripped so a tag such as `v0.9.10` produces the clean
-artifact version `0.9.10`.
+`VERSION` file. Leading `v` prefixes on version tags are stripped so a tag such as `v0.10.0` produces the clean
+artifact version `0.10.0`.
 
 Resolution order:
 
@@ -95,10 +105,10 @@ Resolution order:
    digit is stripped).
 2. The `-PcobaltVersion` Gradle property, if set and non-blank (also strips a leading `v` before a digit).
 3. `git describe --tags --always --first-parent --long --abbrev=10 HEAD`:
-   - exact clean tag `v0.9.10` -> `0.9.10`;
-   - commits after a tag on branch `main` -> `0.9.10-main.<distance>+<hash>`;
+   - exact clean tag `v0.10.0` -> `0.10.0`;
+   - commits after a tag on branch `main` -> `0.10.0-main.<distance>+<hash>`;
    - dirty working tree -> `-dirty` suffix;
-   - dirty exact tag -> `0.9.10-<branch>+<hash>-dirty`;
+   - dirty exact tag -> `0.10.0-<branch>+<hash>-dirty`;
    - no reachable tags -> `0.0.0-<branch>+<hash>`;
    - if Git is unavailable -> `0.0.0`.
 
@@ -109,8 +119,8 @@ For example:
 
 ```bash
 ./gradlew assemble --no-daemon                          # version from Git describe
-./gradlew assemble -PcobaltVersion=0.9.10 --no-daemon  # explicit clean override
-VERSION=v0.9.10 ./gradlew assemble --no-daemon          # leading v stripped
+./gradlew assemble -PcobaltVersion=0.10.0 --no-daemon  # explicit clean override
+VERSION=v0.10.0 ./gradlew assemble --no-daemon          # leading v stripped
 ```
 
 ## Benchmarks
@@ -169,7 +179,7 @@ stripping a leading `v`), so no explicit `-PcobaltVersion` is passed in `jitpack
 ./gradlew publishToMavenLocal -x test -x check --no-daemon
 ```
 
-The intended JitPack coordinate for a release tagged `v0.9.10` is the clean artifact version `0.9.10`:
+The verified JitPack coordinate for the `0.10.0` release (a leading `v` on a tag is normalized away) is:
 
 ```groovy
 repositories {
@@ -177,37 +187,23 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.MrFuzzihead:Cobalt-Legacy:0.9.10")
+    implementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")
 }
 ```
 
-Replace `0.9.10` with the clean version published by the fork release tag (tag `v0.9.10` gives artifact version
-`0.9.10`). **A stable JitPack version requires a fork release tag that has actually been built by JitPack; no fork
-release tag has been verified on JitPack yet.** JitPack's UI may list the tag as `v0.9.10` even though the Maven
-artifact version is `0.9.10`; check the first tag build log. Branches and commit hashes can be resolved by JitPack as
-snapshots, but they are not stable releases.
-
-Because this is a multi-project build (the root project includes the `build-tools` subproject), JitPack may publish
-the root module under the subproject-qualified coordinate:
-
-```groovy
-implementation("com.github.MrFuzzihead.Cobalt-Legacy:cobalt:0.9.10")
-```
-
-What is verified in this repository: `jitpack.yml` exists, local publication produces the main/sources/Javadoc
-artifacts, and the POM contains fork metadata. What is **not** verified yet: an actual JitPack build of this fork and
-which of the two coordinates JitPack exposes. After pushing the first release tag, check
-`https://jitpack.io/com/github/MrFuzzihead/Cobalt-Legacy/<tag>/build.log` and use the coordinate reported there.
+The `0.10.0` tag has been built by JitPack: the JitPack API reports the version as `ok`, the POM is reachable under
+`com.github.MrFuzzihead:Cobalt-Legacy`, and Computercraft-Legacy consumes this exact coordinate. The subproject-qualified
+`com.github.MrFuzzihead.Cobalt-Legacy:cobalt:<version>` variant is not used. Branches and commit hashes can still be
+resolved by JitPack as snapshots, but stable releases should use a verified tag.
 
 ### CC-Legacy integration
 
-The sibling Computercraft-Legacy project currently consumes upstream Cobalt as
-`shadowImplementation("cc.tweaked:cobalt:0.9.9")` from `https://maven.squiddev.cc`. To switch to this fork:
+The sibling Computercraft-Legacy project consumes this fork from JitPack as
+`shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")`. Its repositories configuration includes only the
+`com.github.MrFuzzihead` group from `https://jitpack.io`.
 
-1. Add the JitPack repository (`https://jitpack.io`) to CC-Legacy's repositories.
-2. Replace the dependency with the fork's JitPack coordinate (or the verified `...:cobalt:<version>` variant above).
-3. Keep CC-Legacy's shadow relocation and JvmDowngrader configuration: Cobalt's classes are Java 17 bytecode and are
-   downgraded as part of the shadowed mod jar. Do not expect a direct Java 8 Cobalt artifact.
+Keep CC-Legacy's shadow relocation and JvmDowngrader configuration: Cobalt's classes are Java 17 bytecode and are
+downgraded as part of the shadowed mod jar. Do not expect a direct Java 8 Cobalt artifact.
 
 The JitPack build skips tests and checks (`-x test -x check`) for speed; the full CI/build commands above remain the
 verification gate.
@@ -219,7 +215,7 @@ verification gate.
 ```
 
 This publishes the fork's main, sources, and Javadoc artifacts under the local Maven coordinates
-`cc.tweaked:cobalt:<version>`, where `<version>` is the clean version derived by the version selection order above (for example `0.9.10` for tag `v0.9.10`). Publishing to the
+`cc.tweaked:cobalt:<version>`, where `<version>` is the clean version derived by the version selection order above (for example `0.10.0` for tag `v0.10.0`). Publishing to the
 upstream SquidDev repository (`https://maven.squiddev.cc`) is disabled by default because it requires upstream
 credentials. Passing `-PpublishSquidDev` enables that repository for compatibility, but fork releases should use
 JitPack or a local/other repository instead.
@@ -367,9 +363,9 @@ Licensing:
   per execution/thread and do not share states or Lua values across threads without external synchronization; there
   is no general thread-safety or sharing guarantee. Use `state.interrupt()` as the cross-thread interrupt entry point.
 - **Java 17 runtime.** Direct consumers need Java 17 or newer (or must downgrade the classes, as CC-Legacy does).
-- **JitPack needs a verified tag.** A stable JitPack dependency requires pushing a fork release tag and checking the
-  first JitPack build log for the exposed coordinate. Until then, use local publishing (`publishToMavenLocal`) or a
-  snapshot/branch coordinate at your own risk.
+- **Pin a verified release tag.** The `0.10.0` tag is verified on JitPack and used by Computercraft-Legacy. Future
+  release tags must be pushed and checked against JitPack before use; snapshots/branch coordinates are less stable.
+  Local publishing (`publishToMavenLocal`) remains available for integration testing.
 
 [CC-Legacy]: https://github.com/MrFuzzihead/Computercraft-Legacy "MrFuzzihead/Computercraft-Legacy"
 [Cobalt]: https://github.com/cc-tweaked/Cobalt "cc-tweaked/Cobalt"

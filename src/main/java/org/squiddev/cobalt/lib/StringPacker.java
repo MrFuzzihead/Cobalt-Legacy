@@ -21,11 +21,15 @@ class StringPacker {
 		byte[] output;
 		int offset;
 
-		void ensure(int bytes) {
+		void ensure(long bytes) throws LuaError {
+			long required = (long) offset + bytes;
+			if (bytes < 0 || required > Integer.MAX_VALUE) throw new LuaError("format result too large");
+
 			if (output == null) {
-				output = new byte[Math.max(32, bytes)];
-			} else if (offset + bytes > output.length) {
-				output = Arrays.copyOf(output, Math.max(output.length * 2, offset + bytes));
+				output = new byte[Math.max(32, (int) required)];
+			} else if (required > output.length) {
+				long grown = Math.max((long) output.length * 2, required);
+				output = Arrays.copyOf(output, (int) Math.min(Integer.MAX_VALUE, Math.max(32, grown)));
 			}
 		}
 
@@ -168,7 +172,7 @@ class StringPacker {
 		return mode;
 	}
 
-	private static void packInt(Buffer buffer, long num, boolean littleEndian, int size, boolean neg) {
+	private static void packInt(Buffer buffer, long num, boolean littleEndian, int size, boolean neg) throws LuaError {
 		buffer.ensure(size);
 		byte[] output = buffer.output;
 		int offset = buffer.offset;
@@ -257,7 +261,7 @@ class StringPacker {
 						if (string.byteAt(j) == 0) throw ErrorFactory.argError(i - 1, "string contains zeros");
 					}
 
-					buffer.ensure(string.length() + 1);
+					buffer.ensure((long) string.length() + 1);
 					string.copyTo(buffer.output, buffer.offset);
 					buffer.output[buffer.offset + string.length()] = 0;
 					buffer.offset += string.length() + 1;
@@ -353,7 +357,8 @@ class StringPacker {
 		while (info.position < info.end) {
 			Mode mode = getDetails(info, pos);
 
-			if (info.alignTo + info.size + pos > str.length()) {
+			long requiredEnd = (long) pos + info.alignTo + info.size;
+			if (requiredEnd > str.length()) {
 				throw ErrorFactory.argError(2, "data string too short");
 			}
 			pos += info.alignTo;

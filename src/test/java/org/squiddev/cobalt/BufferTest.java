@@ -27,6 +27,8 @@ package org.squiddev.cobalt;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class BufferTest {
 	@Test
@@ -42,5 +44,18 @@ public class BufferTest {
 		buffer.append((byte) 'x');
 		buffer.append(LuaString.valueOf("abcdef"), 2, 3);
 		assertEquals("xcde", buffer.toLuaString().toString());
+	}
+
+	@Test
+	public void ensureRejectsOverflowInsteadOfWrappingLength() {
+		var buffer = new Buffer(1);
+		buffer.append((byte) 'x');
+		assertEquals(1, buffer.length());
+
+		IllegalArgumentException overflow = assertThrows(IllegalArgumentException.class, () -> buffer.ensure(Integer.MAX_VALUE));
+		assertTrue(overflow.getMessage().contains("too large"), overflow.getMessage());
+		assertEquals(1, buffer.length());
+
+		assertThrows(IllegalArgumentException.class, () -> buffer.ensure(-1));
 	}
 }

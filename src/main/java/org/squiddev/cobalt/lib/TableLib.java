@@ -34,7 +34,9 @@ import org.squiddev.cobalt.function.LibFunction;
 import org.squiddev.cobalt.function.LuaFunction;
 import org.squiddev.cobalt.function.RegisteredFunction;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.squiddev.cobalt.Constants.*;
 import static org.squiddev.cobalt.ValueFactory.valueOf;
@@ -194,15 +196,33 @@ public final class TableLib {
 
 	@AutoUnwind
 	private static LuaValue concatImpl(LuaState state, LuaValue table, LuaString sep, int i, int j) throws LuaError, UnwindThrowable {
-		Buffer sb = new Buffer();
+		// Resolve values and validate the total length before allocating the result buffer. This preserves one-shot
+		// metamethod evaluation while ensuring an oversized concatenation fails with a Lua error instead of overflowing
+		// Buffer's internal capacity arithmetic.
+		List<LuaString> parts = new ArrayList<>();
+		long totalLength = 0;
 		if (i <= j) {
-			sb.append(OperationHelper.getTable(state, table, i).checkLuaString());
+			LuaString first = OperationHelper.getTable(state, table, i).checkLuaString();
+			totalLength = checkedConcatLength(totalLength, first.length());
+			parts.add(first);
 			while (++i <= j) {
-				sb.append(sep);
-				sb.append(OperationHelper.getTable(state, table, i).checkLuaString());
+				totalLength = checkedConcatLength(totalLength, sep.length());
+				parts.add(sep);
+				LuaString value = OperationHelper.getTable(state, table, i).checkLuaString();
+				totalLength = checkedConcatLength(totalLength, value.length());
+				parts.add(value);
 			}
 		}
+
+		Buffer sb = new Buffer((int) totalLength);
+		for (LuaString part : parts) sb.append(part);
 		return sb.toLuaString();
+	}
+
+	private static long checkedConcatLength(long current, int extra) throws LuaError {
+		long next = current + extra;
+		if (next > Integer.MAX_VALUE) throw new LuaError("string length overflow");
+		return next;
 	}
 
 	private static Varargs insert(LuaState state, DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
