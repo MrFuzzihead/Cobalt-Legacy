@@ -72,8 +72,12 @@ assertion suites, golden compare/bytecode fixtures, coroutine tests, and determi
 - `SeededTonumberPropertyTest` checks generated valid base-2..36 numbers against Java expectations and fuzzes malformed
   base inputs and invalid bases.
 - `SeededTablePropertyTest` fuzzes `table.insert`, `remove`, `move`, `sort`, and `concat` with bounded tables.
+- `SeededStringOperationPropertyTest` checks generated `string.sub`, `string.byte`, and `string.rep` results against
+  Java-computed expectations and covers oversized `string.rep` counts.
 - `OverflowHardeningTest` and `BufferTest` cover length/numeric-option overflow guards for `Buffer.ensure`,
   `table.concat`, `string.gsub`, `string.unpack`, and `string.pack` format sizes without allocating multi-GB strings.
+- The Lua spec suites also cover oversized `string.rep` counts, `table.concat` integer-boundary ranges, and the
+  PUC-compatible `invalid value (...) at index ... in table for 'concat'` error.
 - `CompilerUnitTests` exercises all 24 Lua 5.1 golden bytecode fixtures, including the regenerated `verybig` fixture,
   with round-trip checks.
 - `CharPropertiesTest` verifies the lexer and number/pattern whitespace predicates plus number-parser trimming over
