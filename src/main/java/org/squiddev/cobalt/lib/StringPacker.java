@@ -87,10 +87,15 @@ class StringPacker {
 		if (!digit(c)) return def;
 
 		int result = 0;
-		do {
-			result = result * 10 + (c - '0');
+		while (info.position < info.end) {
+			c = info.string.byteAt(info.position);
+			if (!digit(c)) break;
+			int value = c - '0';
+			// Stop before overflowing int, leaving the offending digit for the caller's invalid-format error.
+			if (result > (Integer.MAX_VALUE - value) / 10) break;
+			result = result * 10 + value;
 			info.position++;
-		} while (info.position < info.end && digit(c = info.string.byteAt(info.position)) && result <= (Integer.MAX_VALUE - 9) / 10);
+		}
 		return result;
 	}
 
