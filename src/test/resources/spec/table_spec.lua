@@ -1024,22 +1024,19 @@ describe("Lua tables", function()
 			expect(table.concat(a, ",", 4)):eq("")
 		end)
 
-		it("avoids integer overflow :!cobalt", function()
+		it("avoids integer overflow", function()
 			expect(table.concat({}, "x", 2^31-1, 2^31-2)):eq("")
 			expect(table.concat({}, "x", -2^31+1, -2^31)):eq("")
 			expect(table.concat({}, "x", 2^31-1, -2^31)):eq("")
 			expect(table.concat({[2^31-1] = "alo"}, "x", 2^31-1, 2^31-1)):eq("alo")
+			expect(table.concat({[2^31-2] = "a", [2^31-1] = "b"}, "x", 2^31-2, 2^31-1)):eq("axb")
 		end)
 
-		it("errors on non-strings :!cobalt", function()
+		it("errors on non-strings", function()
 			expect.error(table.concat, {"a", "b", {}})
 				:eq("invalid value (table) at index 3 in table for 'concat'")
-		end)
-
-		it("errors on non-strings :cobalt", function()
-			-- FIXME: This is entirely wrong!
-			expect.error(table.concat, {"a", "b", {}})
-				:eq("bad argument (string expected, got table)")
+			expect.error(table.concat, {setmetatable({}, { __name = "custom" })})
+				:eq("invalid value (custom) at index 1 in table for 'concat'")
 		end)
 
 		it("uses metamethods :lua>=5.3", function()

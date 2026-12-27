@@ -775,3 +775,32 @@ Every candidate was checked against the current tree before implementation.
 - Public exported API cleanup remains untouched (`DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, `FormatDesc.ofUnsafe`).
 - Larger roadmap items remain deferred (persistence, memory accounting/sandbox budgets, broader Lua conformance, source maps, optional Java 8 artifact, broader monolith/API refactors) along with the intentional duplicate Lua 5.1 fixture set, diagnostic-only differential conformance, manual compile-only consumer integration, and lack of CI benchmark timing gates.
 - Upstream issue #91 still deferred because changing `ipairs` error behavior would alter observable Lua 5.2/PUC-style snapshots; #31 remains cross-cutting.
+
+---
+
+## 21. Implementation notes: skipped-spec and string-edge follow-ups
+
+**Branch:** `fix/string-rep-concat-edge-cases` (cut from `main` at `8fa4d1d`, after PR #7). This batch closes the remaining low-risk string/table skipped-spec gaps; behavior changes are limited to fixing integer truncation/overflow paths and aligning one documented table.concat error string.
+
+### Scope audit
+
+| Item | Disposition | Implementation / evidence |
+|---|---|---|
+| `string.rep` large-count overflow | **Completed** | `StringLib.rep` now reads counts with `checkLong()` and uses `Math.multiplyExact`/`addExact` around the total-length calculation, throwing `LuaError("resulting string too large")` on arithmetic overflow or lengths above `MAX_LEN`. Re-enabled the skipped `string_spec.lua` overflow test (`:lua>=5.3`, no longer `:!cobalt`). |
+| `table.concat` integer-boundary audit and skipped specs | **Completed** | Fixed `TableLib.concatImpl`'s `while (++i <= j)` wrap at `Integer.MAX_VALUE` by using `while (i < j) { i++; ... }`; re-enabled "avoids integer overflow" and added a two-element top-boundary range case. |
+| `table.concat` non-string error alignment | **Completed** | Added `checkConcatValue` to accept string/number values via `checkLuaString()` and report `invalid value (<type>) at index <index> in table for 'concat'` for others using `ErrorFactory.typeName` (preserving Cobalt's `__name` handling). Re-enabled the PUC-style spec expectation, added a named-table case, and removed the duplicate `:cobalt` test that asserted the old `bad argument` message. |
+| Seeded string invariant tests | **Completed** | Added `SeededStringOperationPropertyTest` with fixed seed, `@Timeout(15)`, 500 bounded iterations each for `string.sub`, `string.byte`, and `string.rep` checked against Java-computed bytes/values, plus explicit oversized-count `LuaError` regressions for `2^62` counts and the `2^31`-byte boundary. |
+| Documentation and tracker | **Completed** | README documents the new seeded suite and re-enabled spec coverage; `FuzziKB/Agent/SKILL_CANDIDATES.md` records this batch's recurring patterns and counts. |
+
+### Verification
+
+- `./gradlew clean build --no-daemon --console=plain`: **806 tests, 0 failures, 0 errors, 43 expected LuaSpec pending skips**; Checker Framework (`checkerDoubles` + `checkerNonNull`), JaCoCo floor (**96.4% line / 83.3% branch**), `verifyInstrumentedClasses` (**195 classes: 172 source, 23 generated; Java 61**), `verifyBuildToolDescriptors` (**172 classes, 14 builtin methods** plus negative method/class drift checks), and Javadoc/Javadoc jar all pass.
+- New focused tests: `SeededStringOperationPropertyTest` (4 tests, ~0.02 s); re-enabled string/table spec tests pass in `LuaSpecTest` and `CompareTest`.
+- `./gradlew javadoc --rerun-tasks --no-daemon --console=plain`: succeeds with 0 warnings/errors.
+- `git diff --check` clean; no new dependencies or lockfile changes.
+
+### Deferred items / deliberate residuals
+
+- Public exported API cleanup remains untouched (`DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, `FormatDesc.ofUnsafe`).
+- Larger roadmap items remain deferred (persistence, memory accounting/sandbox budgets, broader Lua conformance, source maps, optional Java 8 artifact, broader monolith/API refactors), along with the intentional duplicate Lua 5.1 fixture set, diagnostic-only differential conformance, manual compile-only consumer integration, and lack of CI benchmark timing gates.
+- Upstream issue #91 remains deferred because changing `ipairs` error behavior would alter observable Lua 5.2/PUC-style snapshots; #31 remains cross-cutting.

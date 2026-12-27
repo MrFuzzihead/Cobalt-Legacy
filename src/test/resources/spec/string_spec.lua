@@ -245,7 +245,7 @@ describe("The string library", function()
 			expect(string.rep('', 10, '.')):eq(string.rep('.', 9))
 		end)
 
-		it("errors on overflows :lua>=5.3 :!cobalt", function()
+		it("errors on overflows :lua>=5.3", function()
 			expect.error(string.rep, "aa", 0x4000000000000000):eq("resulting string too large")
 			expect.error(string.rep, "", 0x4000000000000000, "aa"):eq("resulting string too large")
 		end)

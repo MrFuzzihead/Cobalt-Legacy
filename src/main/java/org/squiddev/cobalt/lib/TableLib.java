@@ -202,13 +202,14 @@ public final class TableLib {
 		List<LuaString> parts = new ArrayList<>();
 		long totalLength = 0;
 		if (i <= j) {
-			LuaString first = OperationHelper.getTable(state, table, i).checkLuaString();
+			LuaString first = checkConcatValue(OperationHelper.getTable(state, table, i), i);
 			totalLength = checkedConcatLength(totalLength, first.length());
 			parts.add(first);
-			while (++i <= j) {
+			while (i < j) {
+				i++;
 				totalLength = checkedConcatLength(totalLength, sep.length());
 				parts.add(sep);
-				LuaString value = OperationHelper.getTable(state, table, i).checkLuaString();
+				LuaString value = checkConcatValue(OperationHelper.getTable(state, table, i), i);
 				totalLength = checkedConcatLength(totalLength, value.length());
 				parts.add(value);
 			}
@@ -217,6 +218,13 @@ public final class TableLib {
 		Buffer sb = new Buffer((int) totalLength);
 		for (LuaString part : parts) sb.append(part);
 		return sb.toLuaString();
+	}
+
+	private static LuaString checkConcatValue(LuaValue value, int index) throws LuaError {
+		if (!value.isString()) {
+			throw new LuaError("invalid value (" + ErrorFactory.typeName(value) + ") at index " + index + " in table for 'concat'");
+		}
+		return value.checkLuaString();
 	}
 
 	private static long checkedConcatLength(long current, int extra) throws LuaError {
