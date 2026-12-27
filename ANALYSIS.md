@@ -747,3 +747,31 @@ Every candidate was checked against the current tree before implementation.
 - Public exported API cleanup remains intentionally untouched (`DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, `FormatDesc.ofUnsafe`, and related deprecated API); removing those would be an API break outside this low-risk batch.
 - The stale `verybig` residual from sections 14/16 is now resolved; all other residuals from those sections remain (duplicate Lua 5.1 fixtures kept for loader roles, large compiler-limit tests omitted, differential conformance diagnostic-only, consumer integration manual/compile-only, no CI benchmark timing gates).
 - Remaining feature/refactor roadmap items from sections 7/8 remain unchanged (monolith splits, factory consolidation, mutable API encapsulation, persistence, memory accounting, broader Lua conformance, source maps, optional Java 8 artifact).
+
+---
+
+## 20. Implementation notes: residual safety and test-debt batch
+
+**Branch:** `chore/residual-safety-test-debt` (cut from `main` at `dd27476`, after PR #6). This batch covers the remaining low-risk residuals identified after the cleanup batch; no public exported API or runtime behavior was intentionally changed outside controlled overflow/error paths.
+
+### Scope audit
+
+| Item | Disposition | Implementation / evidence |
+|---|---|---|
+| `StringPacker.getNum` integer overflow | **Completed** | Rewrote digit accumulation to check overflow before multiplying; stops with the offending digit unconsumed so callers report their existing `invalid format`/limit errors instead of wrapping to a negative or zero size. Added `OverflowHardeningTest.packNumericOptionsRejectIntegerOverflow` covering `c`, `i`, `s`, and `!` oversized options plus the maximum valid `c2147483647` size. |
+| Extended seeded fuzzing for `utf8`, `tonumber` bases, and table operations | **Completed** | Added `SeededUtf8PropertyTest` (450 random byte/operation iterations plus 250 valid codepoint round trips), `SeededTonumberPropertyTest` (600 generated valid base 2..36 values checked bitwise against Java plus 600 malformed/random base iterations), and `SeededTablePropertyTest` (600 iterations over insert/remove/move/sort/concat with bounded tables). Extended `SeededPropertySupport` with library/global invocation helpers. All tests accept only valid results or `LuaError` and complete under `@Timeout(15)` with fixed seeds; no unchecked exceptions were found. |
+| Build-tools dead-code cleanup and extended self-check | **Completed** | Removed unused `InMemoryClassEmitter`, `Block.dump`/GraphViz helpers (`escapeForGraphViz`, `quoteForGraphViz`, `Block.dumpInstructions`). Replaced the private `ClassEmitter.subclassRelations` map with an internal `SubclassRelation` list plus lookup map; extended `DescriptorSelfCheck` to scan supertypes/interfaces, validate all `ClassEmitter` subclass relations (including supertype assignability), and add a negative missing-class detection check alongside the missing-method check. |
+| Documentation and tracker | **Completed** | README documents the new seeded suites and numeric-option overflow coverage; `FuzziKB/Agent/SKILL_CANDIDATES.md` records this batch's recurring patterns and updated counts. |
+
+### Verification
+
+- `./gradlew clean build --no-daemon --console=plain`: **803 tests, 0 failures, 0 errors, 46 expected LuaSpec pending skips**; Checker Framework (`checkerDoubles` + `checkerNonNull`), JaCoCo floor (**96.4% line / 83.3% branch**), `verifyInstrumentedClasses` (**195 classes: 172 source, 23 generated; Java 61**), `verifyBuildToolDescriptors` (**172 classes, 14 builtin methods** plus negative method/class drift checks), and Javadoc/Javadoc jar all pass.
+- New focused tests: `SeededUtf8PropertyTest` (2), `SeededTonumberPropertyTest` (2), `SeededTablePropertyTest` (1), and the added `OverflowHardeningTest` case (4 total in class); all pass with no skipped tests (~0.09 s combined in the report).
+- `./gradlew javadoc --rerun-tasks --no-daemon --console=plain`: succeeds with 0 warnings/errors.
+- `git diff --check` clean; no new dependencies or lockfile changes.
+
+### Deferred items / deliberate residuals
+
+- Public exported API cleanup remains untouched (`DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, `FormatDesc.ofUnsafe`).
+- Larger roadmap items remain deferred (persistence, memory accounting/sandbox budgets, broader Lua conformance, source maps, optional Java 8 artifact, broader monolith/API refactors) along with the intentional duplicate Lua 5.1 fixture set, diagnostic-only differential conformance, manual compile-only consumer integration, and lack of CI benchmark timing gates.
+- Upstream issue #91 still deferred because changing `ipairs` error behavior would alter observable Lua 5.2/PUC-style snapshots; #31 remains cross-cutting.
