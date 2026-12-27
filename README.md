@@ -41,10 +41,10 @@ Use the wrapper from the repository root:
 ```
 
 `clean build` is the full verification path. It compiles the sources, verifies the build-tools instrumentation
-descriptors (`verifyBuildToolDescriptors`), runs the bytecode instrumentation task (`compileJava` -> `instrumentJava`),
-runs the test suite, runs Checker Framework (doubles and nullness), generates the JaCoCo coverage report and enforces
-coverage floors, and verifies that instrumented classes were produced for Java 17 without dropping source classes.
-`assemble` builds the main, sources, and Javadoc jars.
+descriptors and subclass relations (`verifyBuildToolDescriptors`), runs the bytecode instrumentation task
+(`compileJava` -> `instrumentJava`), runs the test suite, runs Checker Framework (doubles and nullness), generates the
+JaCoCo coverage report and enforces coverage floors, and verifies that instrumented classes were produced for Java 17
+without dropping source classes. `assemble` builds the main, sources, and Javadoc jars.
 
 The instrumentation step is required: plain `compileJava` output in `build/classes/uninstrumentedJava/main` is
 **not** the runtime artifact. Do not skip `instrumentJava` when packaging classes.
@@ -68,8 +68,12 @@ assertion suites, golden compare/bytecode fixtures, coroutine tests, and determi
   `string.packsize`, and fuzzes malformed formats for Lua-error-only failures.
 - `SeededParserPropertyTest` mutates valid Lua snippets and random byte input, requiring `LuaC.compile` to either
   return a valid prototype or throw a compile/Lua error without unchecked exceptions.
-- `OverflowHardeningTest` and `BufferTest` cover length-overflow guards for `Buffer.ensure`, `table.concat`,
-  `string.gsub`, and `string.unpack` without allocating multi-GB strings.
+- `SeededUtf8PropertyTest` fuzzes UTF-8 decoding/encoding, offsets, iterators, and valid code point round trips.
+- `SeededTonumberPropertyTest` checks generated valid base-2..36 numbers against Java expectations and fuzzes malformed
+  base inputs and invalid bases.
+- `SeededTablePropertyTest` fuzzes `table.insert`, `remove`, `move`, `sort`, and `concat` with bounded tables.
+- `OverflowHardeningTest` and `BufferTest` cover length/numeric-option overflow guards for `Buffer.ensure`,
+  `table.concat`, `string.gsub`, `string.unpack`, and `string.pack` format sizes without allocating multi-GB strings.
 - `CompilerUnitTests` exercises all 24 Lua 5.1 golden bytecode fixtures, including the regenerated `verybig` fixture,
   with round-trip checks.
 - `CharPropertiesTest` verifies the lexer and number/pattern whitespace predicates plus number-parser trimming over

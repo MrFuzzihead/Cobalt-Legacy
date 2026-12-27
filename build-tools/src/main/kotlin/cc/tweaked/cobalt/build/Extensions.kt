@@ -13,12 +13,6 @@ import org.slf4j.LoggerFactory
 import java.io.PrintWriter
 import java.io.StringWriter
 
-/** Escape a string for including in a GraphViz dot file. */
-internal fun String.escapeForGraphViz() = replace("\\", "\\\\").replace("\n", "\\l").replace("\"", "\\\"")
-
-/** Escape and quote a string for including in a GraphViz dot file. */
-internal fun String.quoteForGraphViz() = "\"" + escapeForGraphViz() + "\""
-
 internal fun withMethodTraceVisitor(accept: (TraceMethodVisitor) -> Unit): String {
 	val printer = Textifier()
 

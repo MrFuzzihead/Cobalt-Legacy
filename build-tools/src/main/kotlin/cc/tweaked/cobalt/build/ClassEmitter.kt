@@ -16,22 +16,6 @@ interface ClassEmitter {
 	fun generate(name: String, classReader: ClassReader? = null, flags: Int = 0, write: (ClassVisitor) -> Unit)
 }
 
-/** A basic implementation of [ClassEmitter] which stores the written classes in memory. */
-class InMemoryClassEmitter : ClassEmitter {
-	private val emitted: MutableMap<String, ByteArray> = HashMap()
-
-	val classes: Map<String, ByteArray> = emitted
-
-	override fun generate(name: String, classReader: ClassReader?, flags: Int, write: (ClassVisitor) -> Unit) {
-		if (emitted.containsKey(name)) return
-
-		logger.info("Writing {}", name)
-		val cw = NonLoadingClassWriter(classReader, flags)
-		write(CheckClassAdapter(cw))
-		emitted[name] = cw.toByteArray()
-	}
-}
-
 /** An implementation of [ClassEmitter] which writes files to a directory. */
 class FileClassEmitter(private val outputDir: Path) : ClassEmitter {
 	private val emitted = mutableSetOf<String>()
@@ -60,24 +44,29 @@ private class UnorderedPair<T>(private val x: T, private val y: T) {
 	override fun toString(): String = "UnorderedPair($x, $y)"
 }
 
-private val subclassRelations = mapOf(
+/** Explicit common-supertype contracts used while computing stack frames without loading classes. */
+internal data class SubclassRelation(val first: String, val second: String, val result: String)
+
+internal val subclassRelations = listOf(
 	// TODO: Maybe we should infer this when visiting the original classes?
-	UnorderedPair("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/function/LuaFunction") to "org/squiddev/cobalt/LuaValue",
-	UnorderedPair("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaInteger") to "org/squiddev/cobalt/LuaValue",
-	UnorderedPair("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaBoolean") to "org/squiddev/cobalt/LuaValue",
-	UnorderedPair("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaString") to "org/squiddev/cobalt/LuaValue",
-	UnorderedPair("org/squiddev/cobalt/Varargs", "org/squiddev/cobalt/LuaValue") to "org/squiddev/cobalt/Varargs",
-	UnorderedPair("org/squiddev/cobalt/LuaError", "org/squiddev/cobalt/compiler/CompileException") to "java/lang/Exception",
-	UnorderedPair("org/squiddev/cobalt/LuaError", "java/lang/Exception") to "java/lang/Exception",
-	UnorderedPair("org/squiddev/cobalt/compiler/CompileException", "java/lang/Exception") to "java/lang/Exception"
+	SubclassRelation("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/function/LuaFunction", "org/squiddev/cobalt/LuaValue"),
+	SubclassRelation("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaInteger", "org/squiddev/cobalt/LuaValue"),
+	SubclassRelation("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaBoolean", "org/squiddev/cobalt/LuaValue"),
+	SubclassRelation("org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/LuaString", "org/squiddev/cobalt/LuaValue"),
+	SubclassRelation("org/squiddev/cobalt/Varargs", "org/squiddev/cobalt/LuaValue", "org/squiddev/cobalt/Varargs"),
+	SubclassRelation("org/squiddev/cobalt/LuaError", "org/squiddev/cobalt/compiler/CompileException", "java/lang/Exception"),
+	SubclassRelation("org/squiddev/cobalt/LuaError", "java/lang/Exception", "java/lang/Exception"),
+	SubclassRelation("org/squiddev/cobalt/compiler/CompileException", "java/lang/Exception", "java/lang/Exception"),
 )
+
+private val subclassRelationMap = subclassRelations.associate { UnorderedPair(it.first, it.second) to it.result }
 
 /** A [ClassWriter] extension which avoids loading classes when computing frames. */
 private class NonLoadingClassWriter(reader: ClassReader?, flags: Int) : ClassWriter(reader, flags) {
 	override fun getCommonSuperClass(type1: String, type2: String): String {
 		if (type1 == "java/lang/Object" || type2 == "java/lang/Object") return "java/lang/Object"
 
-		val subclass = subclassRelations[UnorderedPair(type1, type2)]
+		val subclass = subclassRelationMap[UnorderedPair(type1, type2)]
 		if (subclass != null) return subclass
 
 		logger.warn("Guessing the super-class of {} and {}.", type1, type2)

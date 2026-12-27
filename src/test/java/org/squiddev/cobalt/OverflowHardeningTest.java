@@ -32,6 +32,7 @@ import org.squiddev.cobalt.lib.CoreLibraries;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,5 +95,26 @@ public class OverflowHardeningTest {
 		assertFalse(result.arg(1).toBoolean());
 		String message = result.arg(2).checkString();
 		assertTrue(message.contains("data string too short"), message);
+	}
+
+	@Test
+	public void packNumericOptionsRejectIntegerOverflow() throws Exception {
+		Varargs result = run("""
+			local bad = {"c2147483648", "c21474836480", "i21474836480", "s21474836480", "!21474836480"}
+			local results = {}
+			for _, fmt in ipairs(bad) do
+				local ok, err = pcall(string.packsize, fmt)
+				results[#results + 1] = (ok and "ok" or tostring(err))
+			end
+			local ok, maxSize = pcall(string.packsize, "c2147483647")
+			return table.concat(results, "|"), ok, maxSize
+			""");
+
+		String reports = result.arg(1).checkString();
+		for (String part : reports.split("\\|")) {
+			assertTrue(!part.equals("ok"), "overflowing numeric option should fail: " + reports);
+		}
+		assertTrue(result.arg(2).toBoolean(), "largest valid c size should still be accepted by packsize");
+		assertEquals(Integer.MAX_VALUE, result.arg(3).checkInteger());
 	}
 }

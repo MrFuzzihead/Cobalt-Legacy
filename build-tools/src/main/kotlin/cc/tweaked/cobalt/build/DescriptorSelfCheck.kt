@@ -14,9 +14,14 @@ import kotlin.io.path.extension
 import kotlin.system.exitProcess
 
 /**
- * A summary of the members declared by a compiled class.
+ * A summary of the members and hierarchy declared by a compiled class.
  */
-internal data class ClassContract(val methods: Set<String>, val fields: Set<String>)
+internal data class ClassContract(
+	val methods: Set<String>,
+	val fields: Set<String>,
+	val superName: String? = null,
+	val interfaces: Set<String> = emptySet(),
+)
 
 private fun scanClasses(classDir: Path): Map<String, ClassContract> {
 	require(Files.isDirectory(classDir)) { "Class directory does not exist: $classDir" }
@@ -24,6 +29,8 @@ private fun scanClasses(classDir: Path): Map<String, ClassContract> {
 	Files.find(classDir, Int.MAX_VALUE, { path, _ -> path.extension == "class" }).use { paths ->
 		paths.sorted().forEach { file ->
 			var className: String? = null
+			var superClassName: String? = null
+			val interfaceNames = HashSet<String>()
 			val methods = HashSet<String>()
 			val fields = HashSet<String>()
 			Files.newInputStream(file).use { input ->
@@ -32,6 +39,8 @@ private fun scanClasses(classDir: Path): Map<String, ClassContract> {
 						version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?,
 					) {
 						className = name
+						superClassName = superName
+						if (interfaces != null) interfaceNames.addAll(interfaces)
 					}
 
 					override fun visitField(
@@ -50,10 +59,22 @@ private fun scanClasses(classDir: Path): Map<String, ClassContract> {
 				}, ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
 			}
 			val name = className ?: error("Class file $file has no class name")
-			check(classes.put(name, ClassContract(methods, fields)) == null) { "Duplicate class $name in $classDir" }
+			check(classes.put(name, ClassContract(methods, fields, superClassName, interfaceNames)) == null) { "Duplicate class $name in $classDir" }
 		}
 	}
 	return classes
+}
+
+private fun isAssignableFrom(
+	classes: Map<String, ClassContract>, ancestor: String, descendant: String, visited: MutableSet<String> = HashSet(),
+): Boolean {
+	if (ancestor == descendant) return true
+	if (!visited.add(descendant)) return false
+
+	val contract = classes[descendant] ?: return false
+	if (contract.superName == ancestor || ancestor in contract.interfaces) return true
+	if (contract.superName != null && isAssignableFrom(classes, ancestor, contract.superName, visited)) return true
+	return contract.interfaces.any { isAssignableFrom(classes, ancestor, it, visited) }
 }
 
 private fun validateContracts(classes: Map<String, ClassContract>): List<String> {
@@ -154,20 +175,42 @@ private fun validateContracts(classes: Map<String, ClassContract>): List<String>
 	)
 	requireField(DEBUG_FRAME.internalName, "state", objectType.descriptor, "MethodRewriter.SuspendedAction.run")
 
+	for (relation in subclassRelations) {
+		val source = "ClassEmitter.subclassRelations(${relation.first}, ${relation.second}) -> ${relation.result}"
+		for (name in listOf(relation.first, relation.second, relation.result)) {
+			if (!name.startsWith("java/") && name !in classes) {
+				errors += "Missing class $name referenced by $source"
+			}
+		}
+		if (!isAssignableFrom(classes, relation.result, relation.first)) {
+			errors += "${relation.result} is not a supertype of ${relation.first} for $source"
+		}
+		if (!isAssignableFrom(classes, relation.result, relation.second)) {
+			errors += "${relation.result} is not a supertype of ${relation.second} for $source"
+		}
+	}
+
 	return errors
 }
 
-private fun checkDetectsMissingBuiltinMethod(classes: Map<String, ClassContract>): List<String> {
+private fun checkDetectsMissingBuiltinMethod(classes: Map<String, ClassContract>) {
 	val target = builtinMethods.keys.sortedWith(compareBy({ it.owner }, { it.name }, { it.descriptor })).first()
 	val member = target.name + target.descriptor
 	val drifted = classes.mapValues { (_, contract) ->
-		if (contract.methods.contains(member)) ClassContract(contract.methods - member, contract.fields) else contract
+		if (contract.methods.contains(member)) contract.copy(methods = contract.methods - member) else contract
 	}
 	val errors = validateContracts(drifted)
 	check(errors.any { it.contains(target.owner) && it.contains(target.name) && it.contains(target.descriptor) }) {
 		"Descriptor self-check did not detect a missing built-in method ($target)"
 	}
-	return errors
+}
+
+private fun checkDetectsMissingClass(classes: Map<String, ClassContract>) {
+	val missing = LUA_STATE.internalName
+	val errors = validateContracts(classes - missing)
+	check(errors.any { it.contains("Missing class $missing") }) {
+		"Descriptor self-check did not detect a missing class ($missing)"
+	}
 }
 
 fun main(args: Array<String>) {
@@ -186,8 +229,9 @@ fun main(args: Array<String>) {
 			exitProcess(1)
 		}
 
-		// Exercise the validator with a deliberately removed hardcoded method so a broken detector cannot pass silently.
+		// Exercise the validator with deliberately damaged inputs so a broken detector cannot pass silently.
 		checkDetectsMissingBuiltinMethod(classes)
+		checkDetectsMissingClass(classes)
 
 		println("Verified build-tools descriptors against ${classes.size} classes (${builtinMethods.size} builtin methods).")
 	} catch (e: Exception) {

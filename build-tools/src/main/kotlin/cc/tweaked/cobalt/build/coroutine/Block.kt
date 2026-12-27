@@ -1,8 +1,6 @@
 package cc.tweaked.cobalt.build.coroutine
 
 import cc.tweaked.cobalt.build.UnsupportedConstruct
-import cc.tweaked.cobalt.build.quoteForGraphViz
-import cc.tweaked.cobalt.build.withMethodTraceVisitor
 import org.objectweb.asm.Label
 import org.objectweb.asm.Opcodes.GOTO
 import org.objectweb.asm.tree.*
@@ -39,11 +37,6 @@ interface Block : Iterable<AbstractInsnNode> {
 	/** The set of all outgoing blocks. */
 	val outgoing: Set<Block>
 
-	/** Get a debugging representation of this block's instructions. */
-	fun dumpInstructions(): String = withMethodTraceVisitor {
-		for (insn in this) insn.accept(it)
-	}
-
 	/** Iterate over the instructions in this block. */
 	override fun iterator(): Iterator<AbstractInsnNode> = object : Iterator<AbstractInsnNode> {
 		var next: AbstractInsnNode? = first
@@ -69,22 +62,6 @@ interface Block : Iterable<AbstractInsnNode> {
 	}
 
 	companion object {
-		/**
-		 * Dump a list of blocks to GraphViz's dot representation. This prints directly to stdout.
-		 *
-		 * @param blocks The function's list of blocks.
-		 * @param prefix An optional prefix for each node in the graph.
-		 */
-		fun dump(blocks: List<Block>, prefix: String = "") {
-			for (block in blocks) {
-				print("$prefix${block.index} [label=${block.dumpInstructions().quoteForGraphViz()}, shape=box")
-				if (block.yieldAt != null) print(", color=blue")
-				println("];")
-
-				for (out in block.outgoing) println("$prefix${block.index} -> $prefix${out.index};")
-			}
-		}
-
 		/**
 		 * Convert a list of blocks to be in post-order traversal order.
 		 *
