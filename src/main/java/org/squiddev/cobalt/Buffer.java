@@ -191,16 +191,30 @@ public final class Buffer {
 	}
 
 	/**
+	 * Get the number of bytes currently in this buffer.
+	 *
+	 * @return The current length.
+	 */
+	public int length() {
+		return length;
+	}
+
+	/**
 	 * Ensure there is enough room before and after the bytes.
 	 *
 	 * @param space number of unused bytes which must follow the data after this completes
+	 * @throws IllegalArgumentException If the resulting length would exceed {@link Integer#MAX_VALUE}.
 	 */
 	public void ensure(int space) {
-		int newLength = length + space;
-		if (bytes.length >= newLength) return;
+		if (space < 0) throw new IllegalArgumentException("space must be non-negative");
 
-		int m = newLength < 32 ? 32 : Math.max(newLength, length * 2);
-		realloc(m);
+		long required = (long) length + space;
+		if (required > Integer.MAX_VALUE) throw new IllegalArgumentException("buffer too large");
+		if (bytes.length >= required) return;
+
+		long grown = Math.max(required, (long) length * 2);
+		int target = (int) Math.min(Integer.MAX_VALUE, Math.max(32, grown));
+		realloc(target);
 	}
 
 	/**

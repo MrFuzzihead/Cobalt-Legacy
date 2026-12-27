@@ -188,7 +188,7 @@ class StringMatch {
 			if (res != -1 && res > soffset) {
 				soffset = res;
 			} else if (soffset < srclen) {
-				lbuf.append((byte) src.charAt(soffset++));
+				appendChecked(lbuf, (byte) src.charAt(soffset++));
 			} else {
 				break;
 			}
@@ -196,8 +196,18 @@ class StringMatch {
 				break;
 			}
 		}
-		lbuf.append(src.substringOfEnd(soffset, srclen));
+		appendChecked(lbuf, src.substringOfEnd(soffset, srclen));
 		return varargsOf(lbuf.toLuaString(), valueOf(gsub.n));
+	}
+
+	private static void appendChecked(Buffer buffer, byte value) throws LuaError {
+		if (buffer.length() == Integer.MAX_VALUE) throw new LuaError("string length overflow");
+		buffer.append(value);
+	}
+
+	private static void appendChecked(Buffer buffer, LuaString value) throws LuaError {
+		if (value.length() > Integer.MAX_VALUE - buffer.length()) throw new LuaError("string length overflow");
+		buffer.append(value);
 	}
 
 	/**
@@ -341,17 +351,17 @@ class StringMatch {
 			for (int i = 0; i < l; ++i) {
 				byte b = (byte) news.charAt(i);
 				if (b != L_ESC) {
-					lbuf.append(b);
+					appendChecked(lbuf, b);
 				} else {
 					++i; // skip ESC
 					b = i < l ? (byte) news.charAt(i) : 0;
 					if (!Character.isDigit((char) b)) {
-						lbuf.append(b);
+						appendChecked(lbuf, b);
 					} else if (b == '0') {
-						lbuf.append(s.substringOfEnd(soff, e));
+						appendChecked(lbuf, s.substringOfEnd(soff, e));
 					} else {
 						LuaValue value = push_onecapture(b - '1', soff, e);
-						lbuf.append(value.checkLuaString());
+						appendChecked(lbuf, value.checkLuaString());
 					}
 				}
 			}
@@ -383,7 +393,7 @@ class StringMatch {
 			} else if (!repl.isString()) {
 				throw new LuaError("invalid replacement value (a " + repl.typeName() + ")");
 			}
-			lbuf.append(repl.checkLuaString());
+			appendChecked(lbuf, repl.checkLuaString());
 		}
 
 		Varargs push_captures(boolean wholeMatch, int soff, int end) throws LuaError {
