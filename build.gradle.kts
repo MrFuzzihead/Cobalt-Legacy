@@ -166,6 +166,17 @@ val mainSource = sourceSets.main.get()
 val javaClassesDir = mainSource.java.classesDirectory.get()
 val untransformedClasses = project.layout.buildDirectory.dir("classes/uninstrumentedJava/main")
 
+val verifyBuildToolDescriptors by tasks.registering(JavaExec::class) {
+	group = LifecycleBasePlugin.VERIFICATION_GROUP
+	description = "Verifies build-tools hardcoded class and method descriptors against compiled Cobalt classes."
+	dependsOn(tasks.compileJava)
+
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	mainClass = "cc.tweaked.cobalt.build.DescriptorSelfCheckKt"
+	classpath = buildTools
+	args = listOf(untransformedClasses.get().asFile.absolutePath)
+}
+
 val cleanInstrumentJava = tasks.register<Delete>("cleanInstrumentJava") {
 	description = "Removes stale instrumented classes."
 	delete(javaClassesDir)
@@ -378,7 +389,7 @@ tasks.jacocoTestCoverageVerification {
 }
 
 tasks.check {
-	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported, verifyInstrumentedClasses)
+	dependsOn(tasks.jacocoTestCoverageVerification, verifyCoverageReported, verifyInstrumentedClasses, verifyBuildToolDescriptors)
 }
 
 fun JavaExec.configureBenchmarkRunner(mainClassName: String) {
