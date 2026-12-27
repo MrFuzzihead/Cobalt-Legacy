@@ -52,6 +52,19 @@ public final class CharProperties {
 	}
 
 	/**
+	 * Check whether a byte is whitespace for Lua number and pattern parsing.
+	 * <p>
+	 * This mirrors Lua's {@code %s} class. It is kept separate from {@link #isSpace(int)} so number/pattern parsing and
+	 * lexer whitespace rules can evolve independently if needed.
+	 *
+	 * @param b The byte to check.
+	 * @return Whether the byte is whitespace.
+	 */
+	public static boolean isWhitespace(byte b) {
+		return isSpace(b & 0xFF);
+	}
+
+	/**
 	 * Check whether a character is a hexadecimal digit.
 	 *
 	 * @param c The character to check.

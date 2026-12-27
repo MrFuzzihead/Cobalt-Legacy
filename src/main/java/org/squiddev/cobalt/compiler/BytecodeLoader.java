@@ -41,21 +41,6 @@ import static org.squiddev.cobalt.compiler.LuaBytecodeFormat.*;
 final class BytecodeLoader {
 	private static final String EOF_ERROR = "unexpected end of file";
 
-	/**
-	 * format corresponding to non-number-patched lua, all numbers are floats or doubles
-	 */
-	public static final int NUMBER_FORMAT_FLOATS_OR_DOUBLES = 0;
-
-	/**
-	 * format corresponding to non-number-patched lua, all numbers are ints
-	 */
-	public static final int NUMBER_FORMAT_INTS_ONLY = 1;
-
-	/**
-	 * format corresponding to number-patched lua, all numbers are 32-bit (4 byte) ints
-	 */
-	public static final int NUMBER_FORMAT_NUM_PATCH_INT32 = 4;
-
 	// values read from the header
 	private boolean luacLittleEndian;
 	private int luacSizeofSizeT;

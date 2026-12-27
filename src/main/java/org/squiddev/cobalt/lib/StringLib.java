@@ -24,6 +24,7 @@
  */
 package org.squiddev.cobalt.lib;
 
+import cc.tweaked.cobalt.internal.string.CharProperties;
 import org.squiddev.cobalt.*;
 import org.squiddev.cobalt.debug.DebugFrame;
 import org.squiddev.cobalt.function.*;
@@ -340,6 +341,6 @@ public final class StringLib {
 	 * @return Whether the byte is whitespace.
 	 */
 	public static boolean isWhitespace(byte b) {
-		return StringMatch.isWhitespace(b);
+		return CharProperties.isWhitespace(b);
 	}
 }

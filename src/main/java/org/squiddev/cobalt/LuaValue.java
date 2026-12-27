@@ -698,7 +698,6 @@ public abstract class LuaValue extends Varargs {
 	}
 
 	@Override
-	@Deprecated
 	public LuaValue first() {
 		return this;
 	}
