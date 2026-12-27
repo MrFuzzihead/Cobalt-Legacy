@@ -44,7 +44,6 @@ import static org.squiddev.cobalt.compiler.LuaC.LUAI_MAXUPVALUES;
 @AutoUnwind
 final class Parser {
 	private static final int LUAI_MAXCCALLS = 200;
-	private static final boolean LUA_COMPAT_VARARG = true;
 
 	private static String LUA_QL(String s) {
 		return "'" + s + "'";

@@ -53,11 +53,6 @@ class Doubles {
 	private Doubles() {
 	}
 
-	@Deprecated
-	public static DiyFp asNormalizedDiyFp(long value) {
-		throw new IllegalStateException("Call the double version");
-	}
-
 	// The value encoded by this Double must be strictly greater than 0.
 	public static DiyFp asNormalizedDiyFp(double value) {
 		requireState(value > 0.0, "instance must be positive");

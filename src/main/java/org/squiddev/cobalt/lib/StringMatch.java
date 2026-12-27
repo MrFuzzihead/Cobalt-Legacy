@@ -730,7 +730,4 @@ class StringMatch {
 		}
 	}
 
-	static boolean isWhitespace(byte b) {
-		return (CHAR_TABLE[b & 0xFF] & MASK_SPACE) != 0;
-	}
 }

@@ -1,7 +1,5 @@
 package cc.tweaked.cobalt.internal.string;
 
-import org.squiddev.cobalt.lib.StringLib;
-
 /**
  * Parsers numbers, including hexadecimal integers and doubles.
  * <p>
@@ -22,8 +20,8 @@ public final class NumberParser {
 	 */
 	public static double parse(byte[] bytes, int start, int length, int base) {
 		int end = start + length;
-		while (start < end && StringLib.isWhitespace(bytes[start])) start++;
-		while (start < end && StringLib.isWhitespace(bytes[end - 1])) end--;
+		while (start < end && CharProperties.isWhitespace(bytes[start])) start++;
+		while (start < end && CharProperties.isWhitespace(bytes[end - 1])) end--;
 
 		var originalStart = start;
 		boolean isNeg = false;

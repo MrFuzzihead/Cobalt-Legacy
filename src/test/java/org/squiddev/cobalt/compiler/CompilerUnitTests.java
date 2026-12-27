@@ -46,7 +46,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
@@ -54,8 +54,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 public class CompilerUnitTests {
 	static List<String> lua51Fixtures() {
-		// The verybig golden bytecode is stale relative to the current dumper; preserve the existing fixture set.
-		return TestResources.discoverPaired("/bytecode-compiler/lua5.1/", ".lua", ".lc", Set.of("verybig"));
+		return TestResources.discoverPaired("/bytecode-compiler/lua5.1/", ".lua", ".lc", Set.of());
 	}
 
 	static List<String> regressionFixtures() {
@@ -142,8 +141,8 @@ public class CompilerUnitTests {
 
 	@Test
 	public void discoveryGuards() {
-		assertEquals(23, lua51Fixtures().size());
-		assertFalse(lua51Fixtures().contains("verybig"));
+		assertEquals(24, lua51Fixtures().size());
+		assertTrue(lua51Fixtures().contains("verybig"));
 		assertEquals(8, regressionFixtures().size());
 		assertEquals(List.of("goto-close-1", "goto-close-2", "goto-if-1", "goto-if-2", "goto-nil"), listingFixtures());
 	}
