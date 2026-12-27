@@ -718,3 +718,32 @@ Every candidate was checked against the current tree before implementation.
 - `table.concat` now retains resolved string references until total-length validation completes, a small bounded temporary allocation; it is not covered by the existing JMH suite. No production allocation behavior changes outside oversized/error paths.
 - Existing residuals from sections 14–16 remain: `verybig` fixture excluded as stale, large compiler-limit cases untested, differential conformance diagnostic-only, consumer integration manual/compile-only, and no CI benchmark timing gates.
 - No PR was opened until this verification completed; the branch includes the `.pi` sub-agent configuration commit as requested.
+
+---
+
+## 19. Implementation notes: cleanup and test-hygiene batch
+
+**Branch:** `chore/cleanup-test-hygiene` (cut from `main` at `a761374`, after PR #5). This is a cleanup/test-only batch; no public exported API or runtime behavior was changed.
+
+### Scope audit
+
+| Item | Disposition | Implementation / evidence |
+|---|---|---|
+| Regenerate and re-enable stale `verybig` bytecode fixture | **Completed** | Removed the exclusion in `CompilerUnitTests.lua51Fixtures()`, regenerated `verybig.lc` via explicit `-Pcobalt.update=true`, updated discovery guard from 23 to 24 fixtures and asserted `verybig` is present. Golden bytecode and round-trip checks pass. |
+| Break `internal.string` -> `lib` dependency cycle | **Completed** | Added `CharProperties.isWhitespace(byte)` as a distinct number/pattern whitespace contract (currently matching ASCII Lua whitespace) and switched `NumberParser` to it; `StringLib.isWhitespace(byte)` remains as a public compatibility wrapper over the internal predicate. `StringMatch` no longer exposes the unused helper; pattern `%s` still uses its char-class table. `internal.string` no longer imports `org.squiddev.cobalt.lib`. |
+| Safe dead-code cleanup without public API removal | **Completed** | Removed unused `SignednessGlb` import, deprecated throwing internal `Doubles.asNormalizedDiyFp(long)`, unused private `Parser.LUA_COMPAT_VARARG`, unused package-private `BytecodeLoader.NUMBER_FORMAT_*` constants, and the stale `@Deprecated` annotation on `LuaValue.first()`. Left exported API such as `DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, and `FormatDesc.ofUnsafe` untouched. |
+| Build-tools descriptor self-check | **Completed** | Exposed `DefinitionData.builtinMethods` as internal and added `DescriptorSelfCheck.kt` in build-tools. It scans compiled classes with ASM, validates every `Names.kt` class, every `DefinitionData.kt` builtin method descriptor, `Varargs.first`/`LuaValue.toBoolean` lambdas, `SuspendedAction`/`Pause`/`UnwindState`/`DebugFrame` contracts, and includes an internal negative check that removes a builtin method and asserts detection. Added `verifyBuildToolDescriptors` (wired into `check`) using existing build-tools dependencies only; no dependency or lockfile changes. |
+| Focused tests and documentation | **Completed** | Added `CharPropertiesTest` (all 256 byte values for both whitespace predicates; number-parser trim and NUL rejection) and updated README build/testing documentation. |
+
+### Verification
+
+- `./gradlew clean build --no-daemon --console=plain`: **797 tests, 0 failures, 0 errors, 46 expected LuaSpec pending skips**; Checker Framework (`checkerDoubles` + `checkerNonNull`), JaCoCo floor (**96.4% line / 83.1% branch**), `verifyInstrumentedClasses` (**195 classes: 172 source, 23 generated; Java 61**), `verifyBuildToolDescriptors` (**172 classes, 14 builtin methods** plus negative drift check), and Javadoc/Javadoc jar all pass.
+- `./gradlew test --tests org.squiddev.cobalt.compiler.CompilerUnitTests -Pcobalt.update=true --no-daemon --console=plain` regenerated only `verybig.lc`; the subsequent clean build passes all 38 `CompilerUnitTests` cases (24 Lua 5.1 fixtures including `verybig`).
+- `./gradlew javadoc --rerun-tasks --no-daemon --console=plain`: succeeds with 0 warnings/errors.
+- `git diff --check` clean; working tree contains only batch changes; no new dependencies or lockfile modifications.
+
+### Deferred items / deliberate residuals
+
+- Public exported API cleanup remains intentionally untouched (`DebugHook.TAILRETURN`, `ValueFactory.varargsOf(LuaValue)`, `LuaState.reportInternalError(Throwable)`, `FormatDesc.ofUnsafe`, and related deprecated API); removing those would be an API break outside this low-risk batch.
+- The stale `verybig` residual from sections 14/16 is now resolved; all other residuals from those sections remain (duplicate Lua 5.1 fixtures kept for loader roles, large compiler-limit tests omitted, differential conformance diagnostic-only, consumer integration manual/compile-only, no CI benchmark timing gates).
+- Remaining feature/refactor roadmap items from sections 7/8 remain unchanged (monolith splits, factory consolidation, mutable API encapsulation, persistence, memory accounting, broader Lua conformance, source maps, optional Java 8 artifact).

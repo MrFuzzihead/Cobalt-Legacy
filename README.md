@@ -37,12 +37,14 @@ Use the wrapper from the repository root:
 ./gradlew test --no-daemon
 ./gradlew assemble --no-daemon
 ./gradlew javadoc --no-daemon
+./gradlew verifyBuildToolDescriptors --no-daemon
 ```
 
-`clean build` is the full verification path. It compiles the sources, runs the bytecode instrumentation task
-(`compileJava` -> `instrumentJava`), runs the test suite, runs Checker Framework (doubles and nullness), generates the
-JaCoCo coverage report and enforces coverage floors, and verifies that instrumented classes were produced for Java 17
-without dropping source classes. `assemble` builds the main, sources, and Javadoc jars.
+`clean build` is the full verification path. It compiles the sources, verifies the build-tools instrumentation
+descriptors (`verifyBuildToolDescriptors`), runs the bytecode instrumentation task (`compileJava` -> `instrumentJava`),
+runs the test suite, runs Checker Framework (doubles and nullness), generates the JaCoCo coverage report and enforces
+coverage floors, and verifies that instrumented classes were produced for Java 17 without dropping source classes.
+`assemble` builds the main, sources, and Javadoc jars.
 
 The instrumentation step is required: plain `compileJava` output in `build/classes/uninstrumentedJava/main` is
 **not** the runtime artifact. Do not skip `instrumentJava` when packaging classes.
@@ -68,6 +70,10 @@ assertion suites, golden compare/bytecode fixtures, coroutine tests, and determi
   return a valid prototype or throw a compile/Lua error without unchecked exceptions.
 - `OverflowHardeningTest` and `BufferTest` cover length-overflow guards for `Buffer.ensure`, `table.concat`,
   `string.gsub`, and `string.unpack` without allocating multi-GB strings.
+- `CompilerUnitTests` exercises all 24 Lua 5.1 golden bytecode fixtures, including the regenerated `verybig` fixture,
+  with round-trip checks.
+- `CharPropertiesTest` verifies the lexer and number/pattern whitespace predicates plus number-parser trimming over
+  every byte value.
 
 Selected Lua 5.3 fixtures are documented with their upstream provenance and exclusion rationale in
 [`src/test/resources/assert/lua5.3/README.md`](src/test/resources/assert/lua5.3/README.md).
