@@ -274,13 +274,18 @@ public final class StringLib {
 	private static Varargs rep(LuaState state, Varargs args) throws LuaError {
 		LuaString s = args.arg(1).checkLuaString();
 		int len = s.length();
-		int n = args.arg(2).checkInteger();
+		long n = args.arg(2).checkLong();
 		LuaString sep = args.arg(3).optLuaString(EMPTYSTRING);
 
 		if (n <= 0) return Constants.EMPTYSTRING;
 		if (n == 1) return s;
 
-		long newLen = (long) len * n + (long) sep.length() * (n - 1);
+		long newLen;
+		try {
+			newLen = Math.addExact(Math.multiplyExact((long) len, n), Math.multiplyExact((long) sep.length(), n - 1));
+		} catch (ArithmeticException e) {
+			throw new LuaError("resulting string too large");
+		}
 		if (newLen > MAX_LEN) throw new LuaError("resulting string too large");
 
 		final byte[] bytes = new byte[(int) newLen];
