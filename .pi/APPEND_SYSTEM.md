@@ -27,4 +27,3 @@ Every delegation prompt must stand alone, because the agent sees none of this co
 Capacity: run only ONE local agent (runner, worker, reviewer) at a time, because they share one GPU. Cloud agents may run in parallel. Never two agents editing the same files.
 
 Trust: treat reports as leads. Check the cited lines before a risky edit. A DONE counts only if VERIFIED shows a real command result. After one BLOCKED or wrong result, escalate instead of re-asking.
- 
