@@ -43,8 +43,16 @@ final class SeededPropertySupport {
 	}
 
 	static Varargs invokeString(LuaState state, String name, LuaValue... args) throws LuaError {
-		LuaValue library = state.globals().rawget("string").checkTable().rawget(name);
-		return invokeFunction(state, library, ValueFactory.varargsOf(args));
+		return invokeLibrary(state, "string", name, args);
+	}
+
+	static Varargs invokeLibrary(LuaState state, String library, String name, LuaValue... args) throws LuaError {
+		LuaValue function = state.globals().rawget(library).checkTable().rawget(name);
+		return invokeFunction(state, function, ValueFactory.varargsOf(args));
+	}
+
+	static Varargs invokeGlobal(LuaState state, String name, LuaValue... args) throws LuaError {
+		return invokeFunction(state, state.globals().rawget(name), ValueFactory.varargsOf(args));
 	}
 
 	static Varargs invokeFunction(LuaState state, LuaValue function, Varargs args) throws LuaError {
